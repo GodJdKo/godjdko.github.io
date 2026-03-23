@@ -1742,7 +1742,6 @@ const navigationMap = {
 		'p1.7.2': { left: 'p1.7.1', link:'https://enzocetera.com/p5soundtests/' },
 	'p1.8': { left: 'p1', up: 'p1.7' , down: 'p1.9', right: 'p1.8.1'},
 		'p1.8.1' : { left: 'p1.8', right: 'p1.8.2', link:'https://youtu.be/wUkiri7TbtA?si=6wfRIt5k7Uo9SQ9R' },
-		'p1.8.2' : { left: 'p1.8.1', link:'https://youtu.be/wUkiri7TbtA?si=6wfRIt5k7Uo9SQ9R' },
 	'p1.9': { left: 'p1', up: 'p1.8', down: 'p1.10', right: 'p1.9.1'},
 		'p1.9.1': { left: 'p1.9', right: 'p1.9.2',link:'https://1drv.ms/f/c/8323e91841700ff4/IgDLr6ARuH8oSbIUXprhHjBeAQUrmS7qpjL-8xaTE3yC--M?e=KHroDI'},
 		'p1.9.2': { left: 'p1.9.1', right: 'p1.9.3', link:'https://1drv.ms/f/c/8323e91841700ff4/IgDLr6ARuH8oSbIUXprhHjBeAQUrmS7qpjL-8xaTE3yC--M?e=KHroDI' },
