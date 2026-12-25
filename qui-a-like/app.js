@@ -1,9 +1,9 @@
-import { online, demo } from './net.js?v=2141634389';
-import { bare, doubt, codesFromFile, merge, postOf, sample } from './likes.js?v=2141634389';
-import { newKey, upload, download, erase } from './profile.js?v=2141634389';
-import qrcode from './qr.js?v=2141634389';
-import { salon } from './salon.js?v=2141634389';
-import { AVATARS, deco, face, isLook, randomLook } from './avatar.js?v=2141634389';
+import { online, demo } from './net.js?v=3396358801';
+import { bare, doubt, codesFromFile, merge, postOf, sample } from './likes.js?v=3396358801';
+import { newKey, upload, download, erase } from './profile.js?v=3396358801';
+import qrcode from './qr.js?v=3396358801';
+import { salon } from './salon.js?v=3396358801';
+import { AVATARS, deco, face, isLook, randomLook } from './avatar.js?v=3396358801';
 
 const DEMO = document.documentElement.hasAttribute('data-demo');
 // Version sans serveur (GitHub Pages) : le créateur du salon tient la partie, le profil reste dans ce navigateur.
@@ -37,8 +37,8 @@ const list = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} et $
 // Bandeau défilant et pied de page, comme sur les vieux forums.
 const ticker = text => `<div class="ticker deco" aria-hidden="true"><p>${`<span>${text}</span>`.repeat(2)}</p></div>`;
 const footer = () => `<footer>${deco('chantier', 'wide')}
-  <div class="badges" aria-hidden="true"><span class="b1">100% gratuit</span><span class="b2">Sans mot de passe</span><span class="b3">Vu en 800 x 600</span><span class="b4">Fait avec des gifs</span></div>
-  ${deco('hello', 'hello')}<p class="visits deco">Compteur de visites (en panne depuis 2003) <img src="gifs/compteur.gif" alt=""></p>
+  <p><i>Page faite à la main dans le Bloc-notes, optimisée pour 800 x 600</i></p>
+  <div class="zoo">${deco('chien', 'dog')}${deco('hello', 'hello')}${deco('crane', 'skull')}</div><p class="visits deco">Compteur de visites (en panne depuis 2003) <img src="gifs/compteur.gif" alt=""></p>
   <button class="link" id="calm" data-act="calm"></button>${deco('flammes', 'flames')}</footer>`;
 function calm() {
   const on = !!local.get('calme');
@@ -46,6 +46,20 @@ function calm() {
   const b = document.getElementById('calm');
   if (b) b.textContent = on ? 'Remettre le décor animé' : 'Couper le décor animé';
 }
+
+// Petites étoiles sous le doigt, sauf pendant une manche.
+let spark = 0;
+addEventListener('pointermove', e => {
+  if (e.timeStamp - spark < 70 || document.body.matches('.playing,.calm') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  spark = e.timeStamp;
+  const i = new Image(18, 18);
+  i.src = 'gifs/etoile.gif';
+  i.alt = '';
+  i.className = 'spark';
+  i.style.cssText = `left:${e.clientX}px;top:${e.clientY}px`;
+  i.onanimationend = () => i.remove();
+  document.body.append(i);
+}, { passive: true });
 
 function home(error = '') {
   document.body.classList.remove('silent');
@@ -62,20 +76,23 @@ function home(error = '') {
     <div class="hero">${deco('feu', 'fire l')}<h1>Qui a liké ?</h1>${deco('feu', 'fire r')}
       <p class="lead">Une publication Instagram s'affiche. Devine qui, dans la bande, l'a likée.</p>
       <div class="parade" aria-hidden="true">${[6, 9, 0, 13, 17].map(i => face(i)).join('')}</div>${deco('terre', 'earth')}${deco('neon', 'neon')}${deco('ballon', 'balloon')}</div>
-    <div class="card"><h2>Entrer sur le forum ${deco('new', 'inline')}</h2>
-      <form id="f">
-        <div class="ident"><button type="button" class="myface" id="face" data-act="profile" aria-label="Changer mon avatar">${face(myLook())}</button>
-          <div><label for="name">Ton prénom ou surnom</label><div class="field"><input id="name" maxlength="20" autocomplete="off" spellcheck="false" required></div></div></div>
-        ${DEMO ? '<button class="btn" id="go">Essayer la démo</button>' : `<div class="join"><div><label for="code">Code du salon</label><div class="field"><input class="codefield" id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" value="${esc(invited)}"></div></div><button class="btn sun" id="enter" value="enter">Rejoindre</button></div>
-        <button class="btn" id="go" value="create">Créer un salon</button>
-        <button class="btn soft" id="bots" value="bots">Jouer avec des bots</button>`}
-        <p class="note">${DEMO ? 'Démo : tes adversaires et toutes les publications sont inventés.' : 'Gratuit, sans connexion à Instagram et sans mot de passe.'}</p>
-      </form>
-      <button class="ticket" id="toprofile" data-act="profile">${p ? `<b>Profil de ${esc(p.name)} prêt</b>${p.codes.length} likes et reposts. Voir mon profil` : '<b>Première fois ? Crée ton profil</b>Ajoute tous tes likes d’un coup avec ton fichier Instagram'}</button></div>
+    <form id="f" class="table hearts">
+      <div class="ident"><button type="button" class="myface" id="face" data-act="profile" aria-label="Changer mon avatar">${face(myLook())}<u>changer</u></button>
+        <div><label for="name">Ton prénom ou surnom&nbsp;:</label><input id="name" maxlength="20" autocomplete="off" spellcheck="false" required></div></div>
+      ${DEMO ? '<button class="btn fire-btn" id="go">Essayer la démo</button>' : `<div class="arrows">${deco('fleche', 'arrow')}${deco('fleche', 'arrow')}${deco('fleche', 'arrow')}</div><button class="btn fire-btn" id="go" value="create">Créer un salon</button>
+      <div class="join"><label for="code">ou entre le code d'un pote :</label><input class="codefield" id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" value="${esc(invited)}"><button class="btn" id="enter" value="enter">Entrer</button></div>`}
+    </form>
+    ${deco('etoiles', 'wide')}
+    <ul class="links">
+      <li>${deco('new', 'inline')}<button class="link" id="toprofile" data-act="profile">${p ? `Mon profil (${p.codes.length} likes et reposts)` : 'Première fois ? Crée ton profil ici !!'}</button></li>
+      ${DEMO ? '' : `<li>${deco('ordi', 'inline')}<button class="link" form="f" id="bots" value="bots">Jouer avec des bots, pour tester</button></li>`}
+    </ul>
+    <p class="note">${DEMO ? 'Démo : tes adversaires et toutes les publications sont inventés.' : 'C\'est gratuit, sans connexion à Instagram et sans mot de passe.'}</p>
   </div>${footer()}`;
   calm();
   const f = document.getElementById('f');
   const code = document.getElementById('code');
+  const buttons = [...f.elements].filter(b => b.type !== 'text');
   document.getElementById('name').value = known;
   f.addEventListener('submit', async e => {
     e.preventDefault();
@@ -87,13 +104,13 @@ function home(error = '') {
     if (how === 'enter' && !/^[a-z]{4}$/i.test(wanted)) return toast('Le code du salon fait 4 lettres.');
     const go = how === 'enter' ? document.getElementById('enter') : e.submitter ?? document.getElementById('go');
     const label = go.textContent;
-    f.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    buttons.forEach(b => { b.disabled = true; });
     go.innerHTML = `${SPIN}Connexion…`;
     net = how === 'bots' ? bots : real;
     local.set('surnom', name);
     try { await net.join(name, { code: wanted, look: myLook(), bad: [...unreadable].slice(-150) }); } catch (err) {
       toast(err.message);
-      f.querySelectorAll('button').forEach(b => { b.disabled = false; });
+      buttons.forEach(b => { b.disabled = false; });
       go.textContent = label;
     }
   });
@@ -115,7 +132,7 @@ function myLook() {
   if (!isLook(look)) local.set('avatar', look = randomLook());
   return look;
 }
-const picker = () => `<div class="picker" id="picker"><div class="chosen">${face(myLook())}<div><b>${AVATARS[myLook()]}</b><button class="btn" id="dice" data-act="dice">Au hasard</button></div></div>
+const picker = () => `<div class="picker" id="picker"><div class="chosen">${face(myLook())}<div><b>${AVATARS[myLook()]}</b><button class="link" id="dice" data-act="dice">Choisis pour moi !</button></div></div>
   <div class="faces" role="group" aria-label="Avatars">${AVATARS.map((name, i) => `<button data-look="${i}" id="look${i}" aria-label="${name}" aria-pressed="${String(i) === myLook()}">${face(i)}</button>`).join('')}</div></div>`;
 function setLook(look) {
   local.set('avatar', look);
@@ -163,8 +180,8 @@ const EXPORT = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
 
 function mine() {
   const n = net === bots ? me.codes().length : pl(s.me).count;
-  if (n) return `<div class="card mine"><h2>Tes likes sont prêts</h2><p>${n} posts ${net === bots ? 'trouvés dans ton fichier, mélangés' : 'tirés au hasard dans ton profil, renouvelés'} à chaque partie.</p></div>`;
-  return `<div class="card mine"><h2>Il manque tes likes</h2>
+  if (n) return `<div class="mine"><p>${deco('etoile', 'inline')}<b>Tes likes sont prêts :</b> ${n} posts ${net === bots ? 'trouvés dans ton fichier, mélangés' : 'tirés au hasard dans ton profil, renouvelés'} à chaque partie.</p></div>`;
+  return `<div class="table mine paper"><h2>Il manque tes likes !!</h2>
     <p>Dépose ici le fichier que tu as reçu d'Instagram, sans le dézipper.</p>${byFile}
     <p class="note or">Pas encore de fichier ? <a href="${EXPORT}" target="_blank" rel="noopener noreferrer">Demande-le à Instagram</a> : seulement « J'aime » et les reposts, format JSON. En attendant, tu peux déjà jouer et deviner les likes des autres.</p>
     </div>`;
@@ -177,10 +194,10 @@ function profile() {
   key = 'profile';
   const p = me.get();
   const head = `<div class="top"><b>${deco('webmaster', 'inline')}Mon profil</b><button class="link" id="home" data-act="home">Retour au jeu</button></div>`;
-  const avatar = `<div class="card"><h2>Ton avatar</h2>${picker()}</div>`;
+  const avatar = `<div class="table clouds"><h2 class="w3">Choisis ton gif</h2>${picker()}</div>`;
   if (p && !editing && SOLO) {
     app.innerHTML = `${head}${avatar}<div class="ready solo"><div><h1>C'est prêt !</h1><p class="lead">${esc(p.name)}, ${p.codes.length} likes et reposts trouvés dans ton fichier. Ils restent dans ce navigateur. Dans un salon, seuls 40 posts tirés au hasard sont partagés avec la partie, chiffrés.</p>
-      <button class="btn sun" id="play" data-act="home">Jouer</button>
+      <button class="btn fire-btn" id="play" data-act="home">Jouer</button>
       <div class="row"><button class="link" id="edit" data-act="edit">Mettre à jour mes likes</button><button class="link" id="forget" data-act="forget">Effacer mes likes</button></div></div></div>${feed(p)}`;
     return watch();
   }
@@ -192,7 +209,7 @@ function profile() {
     profile.link = link;
     app.innerHTML = `${head}${avatar}<div class="ready ${PHONE ? 'phone' : ''}"><div class="qr">${qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true })}</div>
       <div><h1>C'est prêt !</h1><p class="lead">${esc(p.name)}, ${p.codes.length} likes et reposts. ${PHONE ? 'Tu peux jouer. Le QR code sert seulement à retrouver ton profil sur un autre appareil.' : 'Scanne ce code avec ton téléphone pour y retrouver ton profil et jouer.'}</p>
-      ${PHONE ? '<button class="btn sun" id="play" data-act="home">Jouer</button>' : ''}
+      ${PHONE ? '<button class="btn fire-btn" id="play" data-act="home">Jouer</button>' : ''}
       ${DEMO ? '<p class="lead">Dans la démo, ce code est un exemple et rien n’est enregistré sur le site.</p>' : `<div class="row"><button class="btn" id="copyp" data-act="copyp">Copier mon lien</button></div>
       <p class="lead small">Ton profil est chiffré : le site ne peut pas le lire. Ce code et ce lien en sont la clé, garde-les pour toi.</p>`}
       <div class="row"><button class="link" id="edit" data-act="edit">Mettre à jour mes likes</button><button class="link" id="forget" data-act="forget">Supprimer mon profil</button></div></div></div>
@@ -202,10 +219,10 @@ function profile() {
     return watch();
   }
   const name = p?.name ?? local.get('surnom') ?? '';
-  app.innerHTML = `${head}${avatar}<div class="card setup"><h2>${p ? 'Mets à jour tes likes' : 'Crée ton profil'}</h2><p>${p ? 'Demande un nouveau fichier et dépose-le ici : les nouveaux likes s’ajoutent aux anciens, donc une période courte suffit.' : 'Une seule fois, sur ton téléphone ou ton ordinateur. Tous tes likes et reposts arrivent d’un coup.'}</p>
+  app.innerHTML = `${head}${avatar}<div class="setup"><h2 class="w2">${p ? 'Mets à jour tes likes' : 'Crée ton profil'}</h2><p>${p ? 'Demande un nouveau fichier et dépose-le ici : les nouveaux likes s’ajoutent aux anciens, donc une période courte suffit.' : 'Une seule fois, sur ton téléphone ou ton ordinateur. Tous tes likes et reposts arrivent d’un coup.'}</p>
     <ol class="steps">
       <li><label for="pname">Ton prénom ou surnom</label><div class="field"><input id="pname" maxlength="20" autocomplete="off" spellcheck="false" value="${esc(name)}"></div></li>
-      <li><b>Demande ton fichier à Instagram</b><p><a class="btn sun ask-file" href="${EXPORT}" target="_blank" rel="noopener noreferrer">Ouvrir la page d'Instagram</a></p>
+      <li><b>Demande ton fichier à Instagram</b><p><a class="ask-file" href="${EXPORT}" target="_blank" rel="noopener noreferrer">CLIQUE ICI pour ouvrir la page d'Instagram</a></p>
         <p>Touche « Créer un export », ton compte, puis « Exporter vers l'appareil ». Avant de lancer, change ces trois réglages :</p>
         <ul class="ticks"><li>Informations : seulement « J'aime », et les reposts s'ils apparaissent</li><li>Période : ${p ? 'depuis ta dernière mise à jour' : 'depuis le début'}</li><li>Format : JSON, car HTML est choisi d'office</li></ul>
         <p class="note">Instagram te prévient quand le fichier est prêt, souvent en quelques heures. Télécharge-le vite : il reste disponible 4 jours. Tu peux fermer cette page en attendant.</p></li>
@@ -221,15 +238,15 @@ function lobby() {
   return `${ticker('★ On attend les retardataires ★ Vérifie tes likes ★ Ne triche pas, on te voit ★')}<div class="top"><b>${deco('etoile', 'inline')}Qui a liké ?</b><button class="link" id="leave" data-act="leave">Quitter</button></div>
   <div class="lobby"><div>
     <div class="invite">${net === bots ? `<h2>${DEMO ? 'Salon de démo' : 'Partie avec des bots'}</h2><p>${DEMO ? 'Tout est inventé ici.' : 'Tes posts sont répartis au hasard entre toi et quatre bots.'}</p>`
-      : `<p><b>Code du salon</b></p><p class="code">${s.code}</p><button class="btn" id="copy" data-act="copy">Inviter mes amis</button>${SOLO && boss ? '<p class="note or">Ton téléphone tient la partie : garde cette page ouverte à l’écran pendant tout le jeu.</p>' : ''}`}</div>
+      : `<p><b>Le code du salon c'est :</b></p><p class="code" aria-label="${s.code}">${[...s.code].map(c => `<span>${c}</span>`).join('')}</p><button class="btn" id="copy" data-act="copy">${deco('lettre', 'inline')}Inviter mes amis</button>${SOLO && boss ? '<p class="note or">Ton téléphone tient la partie : garde cette page ouverte à l’écran pendant tout le jeu.</p>' : ''}`}</div>
     ${DEMO ? '' : mine()}
-    <div class="card"><h2>Membres en ligne ${deco('ordi', 'inline')}</h2><ul class="players">${s.players.map(p => `<li class="${p.online ? '' : 'off'}">${face(p.look, p.count ? '' : 'sad')}
+    <div class="table clouds"><h2 class="w3">Qui est là ?</h2><ul class="players">${s.players.map(p => `<li class="${p.online ? '' : 'off'}">${face(p.look, p.count ? '' : 'sad')}
       <p class="name">${esc(p.name)}</p><p class="note ${p.count ? '' : 'bad'}">${p.count ? `${p.count} like${p.count > 1 ? 's' : ''}` : 'sans likes'}</p></li>`).join('')}</ul></div>
-  </div><div class="card"><h2>Mode de jeu ${deco('new', 'inline')}</h2>
+  </div><div class="leopard"><div class="hole"><h2 class="w2">On joue à quoi ?</h2>${deco('lampes', 'wide')}
     <div class="modes">${Object.entries(MODES).map(([k, [t, d]]) => `<button class="mode" id="mode-${k}" data-set="mode" data-v="${k}" ${dis} aria-pressed="${s.settings.mode === k}"><b>${t}</b>${d}</button>`).join('')}</div>
-    <b>Manches</b>${seg('rounds', [5, 10, 15], '')}<b>Temps par manche</b>${seg('seconds', [15, 30, 60], ' s')}
-    ${boss ? `<button class="btn" id="start" data-act="start" ${s.blocker ? 'disabled' : ''}>Lancer la partie</button>` : ''}
-    ${boss ? `<p class="why">${esc(s.blocker ?? 'Quand tout le monde est là, appuie 1 fois.')}</p>` : waiting(s.blocker ?? `On attend que ${pl(s.host)?.name ?? 'le créateur'} lance la partie`)}</div></div>${footer()}`;
+    <div class="set"><b>Manches :</b>${seg('rounds', [5, 10, 15], '')}</div><div class="set"><b>Temps :</b>${seg('seconds', [15, 30, 60], ' s')}</div>
+    ${boss ? `<button class="btn fire-btn" id="start" data-act="start" ${s.blocker ? 'disabled' : ''}>Lancer la partie</button>` : ''}
+    ${boss ? `<p class="why">${esc(s.blocker ?? 'Quand tout le monde est là, appuie 1 fois.')}</p>` : waiting(s.blocker ?? `On attend que ${pl(s.host)?.name ?? 'le créateur'} lance la partie`)}</div></div></div>${footer()}`;
 }
 
 // Lecteur officiel d'Instagram. « sandbox » sans fenêtres ni navigation : aucun toucher ne peut ouvrir Instagram.
@@ -743,10 +760,10 @@ function end() {
   const top = r.filter(p => p.score === r[0].score);
   const place = p => r.findIndex(x => x.score === p.score) + 1;
   const step = (p, h, first) => (p ? `<li>${first ? deco('feu', 'winner') : ''}${face(p.look)}<p class="name">${esc(p.name)}</p><div class="step" style="height:${h}px"><p class="big">${place(p)}</p><b>${p.score} pts</b></div></li>` : '<li></li>');
-  return `${ticker('★ Félicitations ★ Le perdant offre les pizzas ★ Une revanche ? ★')}<div class="end">${deco('etoiles', 'wide')}<h2>${top.length > 1 ? 'Égalité !' : top[0].id === s.me ? 'Tu gagnes !' : `${esc(top[0].name)} gagne !`}</h2>
+  return `${ticker('★ Félicitations ★ Le perdant offre les pizzas ★ Une revanche ? ★')}<div class="end">${deco('etoiles', 'wide')}<h2 class="w1">${top.length > 1 ? 'Égalité !' : top[0].id === s.me ? 'Tu gagnes !' : `${esc(top[0].name)} gagne !`}</h2>
     <ul class="podium">${step(r[1], 110)}${step(r[0], 160, true)}${step(r[2], 86)}</ul>
     <div class="rest">${r.length > 3 ? `<ol>${r.slice(3).map(p => `<li><span>${place(p)}. ${esc(p.name)}</span><span>${p.score} pts</span></li>`).join('')}</ol>` : '<b>Quelle bande !</b>'}</div>
-    <div class="row" style="justify-content:center">${s.host === s.me ? '<button class="btn sun" id="lobby" data-act="lobby">Rejouer</button>' : `<p style="color:#fff"><b>${esc(pl(s.host)?.name ?? '')} peut relancer une partie.</b></p>`}<button class="link" id="leave" data-act="leave">Quitter</button></div></div>`;
+    <div class="row" style="justify-content:center">${s.host === s.me ? '<button class="btn fire-btn" id="lobby" data-act="lobby">Rejouer</button>' : `<p><b>${esc(pl(s.host)?.name ?? '')} peut relancer une partie.</b></p>`}<button class="link" id="leave" data-act="leave">Quitter</button></div></div>`;
 }
 
 function patch() {

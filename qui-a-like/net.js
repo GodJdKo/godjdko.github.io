@@ -1,7 +1,7 @@
 // Deux façons de jouer avec la même interface : en ligne (serveur) ou en démo (tout dans la page).
-import { Room } from './engine.js?v=2141634389';
-import { samplePosts, samplesFor } from './samples.js?v=2141634389';
-import { MAX_CODES, postOf, shuffle } from './likes.js?v=2141634389';
+import { Room } from './engine.js?v=3396358801';
+import { samplePosts, samplesFor } from './samples.js?v=3396358801';
+import { MAX_CODES, postOf, shuffle } from './likes.js?v=3396358801';
 
 const KEY = 'qui-a-like';
 const store = {
