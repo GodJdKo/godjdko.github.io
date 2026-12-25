@@ -1,9 +1,9 @@
-import { online, demo } from './net.js?v=3396358801';
-import { bare, doubt, codesFromFile, merge, postOf, sample } from './likes.js?v=3396358801';
-import { newKey, upload, download, erase } from './profile.js?v=3396358801';
-import qrcode from './qr.js?v=3396358801';
-import { salon } from './salon.js?v=3396358801';
-import { AVATARS, deco, face, isLook, randomLook } from './avatar.js?v=3396358801';
+import { online, demo } from './net.js?v=532009916';
+import { MAX_CODES, bare, doubt, codesFromFile, merge, postOf, sample } from './likes.js?v=532009916';
+import { newKey, upload, download, erase } from './profile.js?v=532009916';
+import qrcode from './qr.js?v=532009916';
+import { salon } from './salon.js?v=532009916';
+import { AVATARS, deco, face, isLook, randomLook } from './avatar.js?v=532009916';
 
 const DEMO = document.documentElement.hasAttribute('data-demo');
 // Version sans serveur (GitHub Pages) : le créateur du salon tient la partie, le profil reste dans ce navigateur.
@@ -142,10 +142,24 @@ function setLook(look) {
 }
 
 // Posts qui ne se lisent pas ici : ce navigateur ne les propose plus jamais.
-const unreadable = new Set(local.get('illisibles') ?? []);
-function forgetPost(code) {
-  unreadable.add(code);
-  local.set('illisibles', [...unreadable]);
+// Un seul échec ne suffit pas : c'était peut-être le réseau. L'ancienne liste, trop sévère, est oubliée.
+local.set('illisibles', null);
+const strikes = local.get('bloques') ?? {};
+const unreadable = new Set(Object.keys(strikes).filter(c => strikes[c] > 1));
+function forgetPost(code, n = 1) {
+  strikes[code] = (strikes[code] ?? 0) + n;
+  if (strikes[code] > 1) unreadable.add(code);
+  goods.delete(code);
+  local.set('bloques', strikes);
+}
+// Vidéos vues en train de jouer sur ce téléphone.
+const goods = new Set(local.get('bons') ?? []);
+function good(code) {
+  goods.delete(code);
+  goods.add(code);
+  local.set('bons', [...goods].slice(-800));
+  if (strikes[code]) { delete strikes[code]; unreadable.delete(code); local.set('bloques', strikes); }
+  if (s) net.send('good', { codes: [code] }).catch(() => {});
 }
 const cleanName = v => v.trim().replace(/\s+/g, ' ');
 const validName = n => /^[\p{L}\p{N} ._'’-]{1,20}$/u.test(n);
@@ -162,7 +176,7 @@ async function giveLikes(codes, name = s ? pl(s.me).name : cleanName(document.ge
   me.set(p);
   editing = false;
   key = '';
-  if (s) await net.send('likes', { codes: sample(all) });
+  if (s) await give(all);
   else profile();
 }
 
@@ -197,7 +211,7 @@ function profile() {
   const avatar = `<div class="table clouds"><h2 class="w3">Choisis ton gif</h2>${picker()}</div>`;
   if (p && !editing && SOLO) {
     app.innerHTML = `${head}${avatar}<div class="ready solo"><div><h1>C'est prêt !</h1><p class="lead">${esc(p.name)}, ${p.codes.length} likes et reposts trouvés dans ton fichier. Ils restent dans ce navigateur. Dans un salon, seuls 40 posts tirés au hasard sont partagés avec la partie, chiffrés.</p>
-      <button class="btn fire-btn" id="play" data-act="home">Jouer</button>
+      <button class="btn fire-btn" id="play" data-act="home">Jouer</button>${toy()}
       <div class="row"><button class="link" id="edit" data-act="edit">Mettre à jour mes likes</button><button class="link" id="forget" data-act="forget">Effacer mes likes</button></div></div></div>${feed(p)}`;
     return watch();
   }
@@ -239,7 +253,7 @@ function lobby() {
   <div class="lobby"><div>
     <div class="invite">${net === bots ? `<h2>${DEMO ? 'Salon de démo' : 'Partie avec des bots'}</h2><p>${DEMO ? 'Tout est inventé ici.' : 'Tes posts sont répartis au hasard entre toi et quatre bots.'}</p>`
       : `<p><b>Le code du salon c'est :</b></p><p class="code" aria-label="${s.code}">${[...s.code].map(c => `<span>${c}</span>`).join('')}</p><button class="btn" id="copy" data-act="copy">${deco('lettre', 'inline')}Inviter mes amis</button>${SOLO && boss ? '<p class="note or">Ton téléphone tient la partie : garde cette page ouverte à l’écran pendant tout le jeu.</p>' : ''}`}</div>
-    ${DEMO ? '' : mine()}
+    ${DEMO ? '' : mine()}${toy()}
     <div class="table clouds"><h2 class="w3">Qui est là ?</h2><ul class="players">${s.players.map(p => `<li class="${p.online ? '' : 'off'}">${face(p.look, p.count ? '' : 'sad')}
       <p class="name">${esc(p.name)}</p><p class="note ${p.count ? '' : 'bad'}">${p.count ? `${p.count} like${p.count > 1 ? 's' : ''}` : 'sans likes'}</p></li>`).join('')}</ul></div>
   </div><div class="leopard"><div class="hole"><h2 class="w2">On joue à quoi ?</h2>${deco('lampes', 'wide')}
@@ -259,21 +273,46 @@ const codeOf = ig => ig.dataset.src.split('/').at(-2);
 // Le lecteur est placé dans un cadre à nous qui déclare une pochette (Media Session). Le navigateur ne va chercher
 // cette pochette que si un son démarre dans ce cadre : une vidéo « Regarder sur Instagram » ne la demande jamais.
 let order = 0;
-function frame(box) {
+// « nest » : profondeur du cadre. Quand plusieurs vidéos jouent, le signal va toujours à la moins profonde : une vidéo lancée après
+// une autre doit donc être moins profonde qu'elle pour être entendue.
+function frame(box, nest = 1) {
   const f = document.createElement('iframe');
   f.allow = 'autoplay; encrypted-media';
   f.title = 'Publication Instagram';
   box.append(f);
-  const w = f.contentWindow;
+  let w = f.contentWindow;
+  for (let i = 0; i < nest; i++) {
+    w.document.body.style.cssText = 'margin:0;overflow:hidden';
+    const deeper = w.document.createElement('iframe');
+    deeper.allow = f.allow;
+    deeper.style.cssText = 'display:block;width:100%;height:100vh;border:0';
+    w.document.body.append(deeper);
+    w = deeper.contentWindow;
+  }
   w.document.body.style.cssText = 'margin:0;overflow:hidden;background:#fff';
+  box.win = w;
+  box.nest = nest;
   box.seq = ++order;
 }
+// On relit nous-mêmes la liste des téléchargements : le navigateur oublie parfois de prévenir (PerformanceObserver),
+// et des vidéos qui jouaient passaient alors pour bloquées. Selon le navigateur, la pochette est demandée par le cadre ou par la page.
+const covers = new Map();
+setInterval(() => {
+  for (const w of new Set([window, ...[...covers.values()].map(b => b.win)])) {
+    const list = w.performance.getEntriesByType('resource');
+    if (!list.length) continue;
+    w.performance.clearResourceTimings();
+    for (const e of list) covers.get(e.name)?.heard?.(w.performance.timeOrigin + e.startTime);
+  }
+  for (const [src, b] of covers) if (!b.isConnected) covers.delete(src);
+}, 80);
 function listen(box, name) {
-  const w = box.firstElementChild.contentWindow;
+  const w = box.win;
   try {
-    const src = new URL(`pochette.png?${name}-${box.seq}`, document.baseURI).href;
+    const src = new URL(`pochette.png?${name}-${box.seq}-${box.uses = (box.uses ?? 0) + 1}`, document.baseURI).href;
+    covers.delete(box.cover);
+    covers.set(box.cover = src, box);
     w.navigator.mediaSession.metadata = new w.MediaMetadata({ title: 'Qui a liké ?', artwork: [{ src, sizes: '256x256', type: 'image/png' }] });
-    new w.PerformanceObserver(l => l.getEntries().forEach(e => { if (e.name === src) box.heard?.(w.performance.timeOrigin + e.startTime); })).observe({ type: 'resource', buffered: true });
   } catch { /* navigateur sans Media Session : on ne saura pas */ }
 }
 // Deux cadres sans vidéo : le premier a le signal quand rien ne joue, le second quand seul notre silence joue (voir « silence »).
@@ -281,26 +320,31 @@ const [, idle] = ['vide', 'repos'].map(name => {
   const el = document.createElement('div');
   el.className = 'idle';
   document.body.append(el);
-  frame(el);
+  frame(el, 0);
   listen(el, name);
   return el;
 });
 // Une vidéo finie affiche « Revoir sur Instagram ». Quand elle s'arrête, le signal repasse au lecteur suivant ou au cadre vide :
 // on remet alors le lecteur à neuf, prêt à être relancé dans le jeu.
 idle.heard = at => {
-  if (hush && at > hush.since) local.set('signal', 1); // ce navigateur donne bien le signal : on peut juger dès la première vidéo
+  if (hush && at > hush.since) { steady = true; local.set('signal', 1); } // ce navigateur donne bien le signal : on peut juger dès la première vidéo
   app.querySelectorAll('.ig').forEach(ig => finished(ig, at));
 };
 // Seule, une vidéo finie resterait « en pause » pour le navigateur, qui n'enverrait rien. Avec un deuxième son en cours, il l'oublie
 // et le signal repasse au cadre vide. Ce deuxième son est un silence en boucle, dans un cadre d'une autre origine et plus profond :
 // il ne prend jamais le signal à une vidéo.
 let hush = null;
+let steady = false; // le signal du silence a été reçu : une vidéo qui n'en donne pas est donc bien bloquée
 function silence() {
   if (hush) return hush.contentWindow?.postMessage('joue', '*');
-  const deep = idle.firstElementChild.contentDocument.createElement('iframe');
-  deep.allow = 'autoplay';
-  idle.firstElementChild.contentDocument.body.append(deep);
-  hush = deep.contentDocument.createElement('iframe');
+  let deep = idle.win.document;
+  for (let i = 0; i < 9; i++) {
+    const f = deep.createElement('iframe');
+    f.allow = 'autoplay';
+    deep.body.append(f);
+    deep = f.contentDocument;
+  }
+  hush = deep.createElement('iframe');
   hush.allow = 'autoplay';
   hush.since = Date.now();
   hush.setAttribute('sandbox', 'allow-scripts');
@@ -314,9 +358,9 @@ function silence() {
     const go = () => a.play().catch(() => {});
     onmessage = go; go();
   <\/script>`;
-  deep.contentDocument.body.append(hush);
+  deep.body.append(hush);
 }
-const hushed = () => { hush = null; idle.firstElementChild.contentDocument.body.replaceChildren(); };
+const hushed = () => { hush = null; steady = false; idle.win.document.body.replaceChildren(); };
 function finished(ig, at) {
   if (!ig.on || at < ig.on + 300) return;
   ig.on = 0;
@@ -327,26 +371,128 @@ function finished(ig, at) {
   ig.player.src = ig.player.src;
 }
 
+// ---- Prendre de l'avance : chaque appui du jeu (une réponse, « Lancer la partie »…) sert aussi à essayer une vidéo d'une manche à venir.
+// Instagram ne dit qu'une vidéo est bloquée qu'une fois lancée, et seul un vrai toucher peut la lancer. On pose donc un lecteur
+// invisible sur le bouton : il reçoit le toucher, le jeu fait l'action du bouton, et le lecteur est retiré dès que le son démarre.
+// Ces cadres sont les moins profonds : un essai est entendu même pendant qu'une vidéo joue (voir « frame »).
+const bench = document.createElement('div');
+bench.id = 'banc';
+document.body.append(bench);
+const probes = DEMO ? [] : Array.from({ length: 4 }, () => {
+  bench.insertAdjacentHTML('beforeend', '<div class="m"><span class="ig"></span></div>');
+  const ig = bench.lastElementChild.firstElementChild;
+  ig.probe = true;
+  frame(ig, 0);
+  return ig;
+});
+let given = []; // mes posts donnés au salon
+const unsure = c => !goods.has(bare(c)) && !strikes[bare(c)];
+function toTry() {
+  if ((!local.get('signal') && (local.get('muets') ?? 0) > 5) || key === 'home') return [];
+  if (!s) return key === 'profile' ? me.codes().filter(unsure).slice(0, 12).map(postOf) : [];
+  if (s.phase === 'lobby') return given.filter(unsure).slice(0, 12).map(postOf);
+  // Chaque téléphone commence par une vidéo différente.
+  const all = (s.probe ?? []).filter(p => unsure(p.code));
+  const at = s.players.findIndex(p => p.id === s.me);
+  return [...all.filter((_, i) => i % s.players.length === at), ...all.filter((_, i) => i % s.players.length !== at)];
+}
+function empty(ig) {
+  clearTimeout(ig.lost);
+  clearTimeout(ig.soon);
+  ig.player?.remove();
+  ig.free?.();
+  const at = queue.indexOf(ig);
+  if (at >= 0) queue.splice(at, 1);
+  ig.removeAttribute('data-src');
+  ig.removeAttribute('data-reel');
+  ig.removeAttribute('data-maybe');
+  ig.removeAttribute('data-ok');
+  Object.assign(ig, { player: null, free: null, told: null, fired: 0, pre: undefined, early: false, rest: Date.now() + 700, sound: undefined, on: 0, aim: null, tall: false });
+  ig.parentElement.classList.remove('armed');
+  try { ig.win.navigator.mediaSession.metadata = null; } catch { /* non géré */ }
+}
+function train() {
+  const list = toTry();
+  const codes = new Set(list.map(p => p.code));
+  for (const ig of probes) {
+    if (!ig.dataset.src || ig.fired) continue;
+    if (!codes.has(codeOf(ig))) empty(ig);
+    // Une photo : rien à vérifier.
+    else if ('ok' in ig.dataset && !isVideo(ig)) { const c = codeOf(ig); empty(ig); good(c); }
+  }
+  const busy = new Set(probes.filter(ig => ig.dataset.src).map(codeOf));
+  const next = list.filter(p => !busy.has(p.code));
+  for (const ig of probes) {
+    if (ig.dataset.src || ig.hold || Date.now() < ig.rest || !next.length) continue;
+    const { media } = next.shift();
+    ig.dataset.src = media.src;
+    ig.toggleAttribute('data-reel', !!media.reel);
+    ig.toggleAttribute('data-maybe', !!media.maybe);
+    mount(ig.parentElement);
+  }
+  // Un seul bouton peut recevoir plusieurs appuis de suite : le lecteur suivant prend la place dès que le premier est parti.
+  const free = [...app.querySelectorAll(s?.phase === 'question' ? '.opt:not(:disabled), .play:not(.next) .pick:not(:disabled)' : '#toy, #more, #start:not(:disabled)')].filter(b => b.offsetWidth);
+  for (const ig of probes) {
+    if (ig.hold) continue;
+    ig.aim = !ig.fired && 'ok' in ig.dataset ? free.shift() ?? null : null;
+    ig.parentElement.classList.toggle('armed', !!ig.aim);
+    if (ig.aim) cover(ig, ig.parentElement);
+  }
+}
+setInterval(train, 300);
+async function tried(ig) {
+  const button = ig.aim;
+  const code = codeOf(ig);
+  if (!steady) silence();
+  const sure = steady;
+  ig.hold = true; // le lecteur ne bouge pas tant que le doigt est posé
+  const heard = new Promise(r => { ig.told = () => r(true); });
+  if (button.isConnected && !button.disabled) button.click();
+  const wait = sure ? Math.min(9000, Math.max(4000, (local.get('delai') ?? 1500) * 4)) : 2500;
+  const ok = await Promise.race([heard, new Promise(r => setTimeout(r, wait, false))]);
+  if (ig.dataset.src && codeOf(ig) === code && ig.fired) {
+    if (ok) good(code);
+    else if (!sure || !steady) local.set('muets', (local.get('muets') ?? 0) + 1);
+    else if (navigator.onLine && document.visibilityState === 'visible') {
+      forgetPost(code);
+      if (s) net.send('bad', { code }).catch(() => {});
+    }
+    empty(ig);
+    count();
+  }
+  train();
+}
+// Au salon et dans le profil : un gif à tapoter en attendant.
+const toy = () => (DEMO || !me.codes().length ? '' : `<button class="toy" id="toy" data-act="toy">${face(myLook())}<b>Tapote ton gif !</b><span id="tally">${tally()}</span></button>`);
+const tally = () => { const n = (s ? given : me.codes()).filter(c => goods.has(bare(c))).length; return n ? `${n} vidéo${n > 1 ? 's' : ''} prête${n > 1 ? 's' : ''} pour le jeu` : 'Chaque appui prépare une vidéo pour le jeu'; };
+const count = () => { const el = document.getElementById('tally'); if (el) el.textContent = tally(); };
+function jump() {
+  const img = document.querySelector('#toy .face');
+  img?.animate([{ transform: 'none' }, { transform: `translateY(-26px) rotate(${Math.random() < 0.5 ? -25 : 25}deg) scale(1.25)` }, { transform: 'none' }], { duration: 320, easing: 'ease-out' });
+}
+
 // Deux chargements à la fois au plus, pour ménager le téléphone.
 const queue = [];
 let loading = 0;
 function mount(m) {
   const ig = m.querySelector('.ig');
-  if (!ig.seq) frame(ig);
+  if (!ig.seq) frame(ig, 4 - (ig.closest('.play.grid [data-i]')?.dataset.i ?? 3));
   listen(ig, codeOf(ig));
   const f = ig.firstElementChild;
   ig.heard = at => {
-    app.querySelectorAll('.ig').forEach(x => { if (x.seq < ig.seq) finished(x, at); });
+    app.querySelectorAll('.ig').forEach(x => { if (x.nest < ig.nest) finished(x, at); });
     ig.on = Date.now();
     ig.closest('.post')?.classList.remove('over');
-    if (!ig.fired || ig.early) { ig.early = true; return; } // signal avant l'appui : il ne veut rien dire ici
+    if (ig.closest('.feed')) good(codeOf(ig)); // lancée à la main depuis le profil
+    if (ig.early) return;
+    if (!ig.fired) { ig.pre = performance.now(); return; } // le son peut partir avant que l'appui soit remarqué
     ig.sound ??= performance.now() - ig.fired;
     // Appris même si la réponse arrive tard : une connexion lente ne doit pas empêcher la vérification des suivantes.
     local.set('signal', 1);
     local.set('delai', Math.max(ig.sound, (local.get('delai') ?? 0) * 0.8));
     ig.told?.();
   };
-  f.contentWindow.addEventListener('message', e => {
+  if (!ig.wired) ig.win.addEventListener('message', e => {
     if (e.origin !== 'https://www.instagram.com' || typeof e.data !== 'string') return;
     let d;
     try { d = JSON.parse(e.data); } catch { return; }
@@ -364,15 +510,17 @@ function mount(m) {
     const ready = () => { ig.dataset.ok = ''; place(m); aim(); };
     if ('ok' in ig.dataset) ready(); else ig.soon = setTimeout(ready, 'reel' in ig.dataset ? slow : slow + 500);
   });
+  ig.wired = true;
   queue.push(ig);
   pump();
 }
 function pump() {
   while (loading < 2 && queue.length) {
-    const ig = queue.shift();
+    // Les manches passent avant les essais.
+    const ig = queue.splice(Math.max(0, queue.findIndex(x => !x.probe)), 1)[0];
     if (!ig.isConnected) continue;
     loading++;
-    const { document: d } = ig.firstElementChild.contentWindow;
+    const { document: d } = ig.win;
     const p = ig.player = d.createElement('iframe');
     p.setAttribute('sandbox', 'allow-scripts allow-same-origin');
     p.allow = 'autoplay; encrypted-media';
@@ -389,23 +537,24 @@ function pump() {
 // Réponse après l'appui : true (la vidéo joue), false (bloquée), null (impossible à dire).
 async function plays(ig) {
   if (!isVideo(ig) || ig.early) return null;
-  // Une vidéo déjà lancée dans un cadre plus ancien garderait le signal pour elle.
+  // Une vidéo déjà lancée dans un cadre moins profond garderait le signal pour elle.
   // (Celles de la manche d'avant sont retirées au moment de l'appui.)
-  if ([...ig.closest('.play').querySelectorAll('.ig')].some(x => x !== ig && x.sound !== undefined && x.seq < ig.seq)) return null;
+  if ([...ig.closest('.play').querySelectorAll('.ig')].some(x => x !== ig && x.sound !== undefined && x.nest < ig.nest)) return null;
   const sure = local.get('signal'); // déjà vu fonctionner sur cet appareil
   const mute = local.get('muets') ?? 0; // vidéos lancées sans jamais recevoir de signal : cet appareil n'en donne pas
   if (!sure && mute > 5) return null;
-  const limit = sure ? Math.min(6000, Math.max(2200, (local.get('delai') ?? 1200) * 3)) : 1500;
+  const limit = sure ? Math.min(8000, Math.max(2000, (local.get('delai') ?? 1000) * 4)) : 1500;
   if (ig.sound === undefined) await Promise.race([new Promise(r => { ig.told = r; }), new Promise(r => setTimeout(r, limit))]);
   if (ig.sound !== undefined) return true;
   if (!sure && 'reel' in ig.dataset) local.set('muets', mute + 1);
-  return sure && navigator.onLine && document.visibilityState === 'visible' ? false : null;
+  return sure && steady && navigator.onLine && document.visibilityState === 'visible' ? false : null;
 }
 
 function lost(ig) {
   if (!ig.isConnected) return;
   const code = codeOf(ig);
-  forgetPost(code);
+  forgetPost(code, 2);
+  if (ig.probe) { empty(ig); if (s) net.send('bad', { code }).catch(() => {}); return; }
   if (ig.closest('.feed')) return ig.closest('.post').remove();
   if (s?.next?.posts.some(p => p.code === code)) net.send('bad', { code }).catch(() => {});
 }
@@ -477,8 +626,8 @@ function aim() {
   // Tous les posts de la manche doivent avoir répondu, pour écarter à temps ceux qui n'existent plus.
   const loaded = all.every(ig => ig.fired || 'ok' in ig.dataset);
   const wait = !loaded && Date.now() < patience;
-  // Du cadre le plus récent au plus ancien, sinon le signal des suivantes serait perdu (voir « plays »).
-  const first = toFire().filter(ig => !ig.fired).sort((a, b) => b.seq - a.seq)[0];
+  // Du cadre le plus profond au moins profond, sinon le signal des suivantes serait perdu (voir « frame »).
+  const first = toFire().filter(ig => !ig.fired).sort((a, b) => b.nest - a.nest)[0];
   // Une vidéo après l'autre : la suivante n'est proposée que lorsqu'on sait si la précédente joue.
   const busy = toFire().some(ig => ig.fired && !ig.judged);
   if (go && first && 'ok' in first.dataset && !wait && !busy) targets.set(first, go);
@@ -512,14 +661,17 @@ let caught = null;
 setInterval(() => {
   const ig = document.activeElement?.tagName === 'IFRAME' && document.activeElement.parentElement;
   if (!ig || !ig.aim || caught === ig) return;
+  const probe = ig.probe;
   caught = ig;
   ig.fired = performance.now();
-  ig.aim.classList.add('pressed');
+  if (ig.fired - ig.pre < 500) setTimeout(() => ig.heard(Date.now()));
+  if (probe) tried(ig); else ig.aim.classList.add('pressed');
   // On laisse l'appui se terminer dans le lecteur avant de le déplacer.
   setTimeout(() => {
     caught = null;
-    try { ig.firstElementChild.contentDocument.activeElement?.blur(); } catch { /* cadre retiré */ }
+    try { ig.win.document.activeElement?.blur(); } catch { /* cadre retiré */ }
     document.activeElement?.blur();
+    if (probe) { ig.hold = false; return train(); }
     if (!ig.isConnected || !s) return;
     if (ig.closest('[data-next]')) fired(ig);
     else {
@@ -538,17 +690,19 @@ function fired(ig) {
 }
 async function check(ig) {
   const post = ig.closest('.post');
+  // Déjà vue en train de jouer sur un des téléphones : rien à vérifier, on la montre tout de suite.
+  if (ig.sure || goods.has(codeOf(ig))) { ig.judged = true; aim(); return true; }
   if (local.get('signal') && isVideo(ig) && !ig.early) post.classList.add('veil');
   let ok = await plays(ig);
   // Un autre joueur l'a vue jouer : c'est le réseau d'ici qui est lent, pas la vidéo qui est bloquée.
   if (ok === false && s?.next?.seen && ig.closest('[data-next]')) ok = null;
   ig.proof = ok === true;
   post.classList.remove('veil');
+  if (ig.proof) good(codeOf(ig));
   if (ok !== false || !ig.isConnected) { ig.judged = true; aim(); return true; }
   const code = codeOf(ig);
   forgetPost(code);
   if (ig.closest('[data-next]')) swapped = s?.next?.n;
-  toast('Vidéo bloquée par Instagram, on la remplace.');
   net.send('bad', { code }).catch(() => {});
   return false;
 }
@@ -613,7 +767,7 @@ function fill(sel, text) {
 }
 
 // Une case de L'intrus. Son cadre de rechange est créé avant les quatre lecteurs : si la vidéo est bloquée,
-// la remplaçante y sera plus ancienne que celles qui jouent déjà, donc vérifiable elle aussi.
+// la remplaçante y est prête tout de suite, à la même profondeur, donc vérifiable elle aussi.
 function cell(w, i) {
   const box = document.createElement('div');
   box.className = 'cell';
@@ -625,7 +779,7 @@ function cell(w, i) {
 function drawGame() {
   if (!app.querySelector('.game')) {
     html.clear();
-    app.innerHTML = `<div class="game"><div class="plays"></div><div class="hud"></div><div class="rail"></div><div class="ask"></div><div class="stage" aria-hidden="true">${deco('tele', 'tv')}${deco('etoile3d', 's1')}${deco('neon', 's2')}${deco('etoile', 's3')}${deco('argent', 's4')}${deco('ballon', 's5')}${face(0, 'deco s6')}</div></div>`;
+    app.innerHTML = `<div class="game"><div class="plays"></div><div class="hud"></div><div class="rail"></div><div class="ask"></div><div class="extra"></div><div class="stage" aria-hidden="true">${deco('tele', 'tv')}${deco('etoile3d', 's1')}${deco('neon', 's2')}${deco('etoile', 's3')}${deco('argent', 's4')}${deco('ballon', 's5')}${face(0, 'deco s6')}</div></div>`;
     fit.disconnect();
     fit.observe(app.querySelector('.ask'));
     fit.observe(app.querySelector('.game'));
@@ -649,7 +803,7 @@ function drawGame() {
       plays.append(el);
       if (w.grid) for (let i = w.posts.length - 1; i >= 0; i--) {
         el.prepend(cell(w, i));
-        if (w.posts[i].media.kind === 'embed') frame(el.firstElementChild.querySelector('.ig'));
+        if (w.posts[i].media.kind === 'embed') frame(el.firstElementChild.querySelector('.ig'), 4 - i);
         else el.querySelector('.spare').remove();
       }
     }
@@ -658,7 +812,6 @@ function drawGame() {
     el.className = `play ${w.grid ? 'grid' : 'one'} ${waiting ? 'next' : ''}`;
     if (!waiting && (was || !el.children.length)) clue = 0;
     el.toggleAttribute('data-next', w === next);
-    // Dernier d'abord : le signal de lecture va toujours au cadre le plus ancien (voir « plays »).
     for (let i = w.posts.length - 1; i >= 0; i--) {
       const p = w.posts[i];
       let box = el.querySelector(`[data-i="${i}"]`);
@@ -688,6 +841,7 @@ function drawGame() {
         if (m) { mount(m); watchSize(m); }
       }
       const ig = box.querySelector('.post:not(.spare) .ig');
+      if (ig) ig.sure = !!w.sure?.[i];
       if (w.grid) box.classList.toggle('dark', w === next && !!ig && !ig.fired && !s.ready);
     }
   }
@@ -709,7 +863,7 @@ const readyBtn = label => {
   const videos = s.next?.grid ? toFire().length : 0;
   const lit = toFire().filter(ig => ig.fired).length;
   const text = videos && (lit || label === 'Lancer') ? `Lancer la vidéo ${lit + 1}/${videos}` : label === 'Lancer' && s.next?.posts[0].media.kind === 'embed' ? 'Lancer la vidéo' : label;
-  const note = !s.next ? 'Appuie 1 fois' : swapped === s.next.n ? 'Une vidéo était bloquée, appuie encore' : videos ? (videos - lit > 1 ? `Encore ${videos - lit} appuis, un par vidéo` : 'Dernier appui') : 'Appuie 1 fois, le post s’ouvre';
+  const note = !s.next ? 'Appuie 1 fois' : swapped === s.next.n ? 'Encore un appui pour celle-ci' : videos ? (videos - lit > 1 ? `Encore ${videos - lit} appuis, un par vidéo` : 'Dernier appui') : 'Appuie 1 fois, le post s’ouvre';
   const first = videos && !lit && swapped !== s.next.n ? `Appuie ${videos} fois, un appui par vidéo` : note;
   return `<button class="btn sun go" id="ready" data-act="ready" data-label="${text}" data-note="${first}"><i class="mark" aria-hidden="true"></i><span></span><small></small>${videos ? `<span class="pips" aria-hidden="true">${Array.from({ length: videos }, (_, i) => `<i class="${i < lit ? 'on' : ''}"></i>`).join('')}</span>` : ''}</button>`;
 };
@@ -717,12 +871,22 @@ function pause(live, begun) {
   fill('.rail', '');
   const left = toFire().some(ig => !ig.fired);
   if (live && begun && !s.ready && left) return fill('.ask', readyBtn('Lancer'));
-  if (live && !s.ready) return fill('.ask', waiting('On vérifie que la vidéo se lit'));
+  if (live && !s.ready) {
+    fill('.ask', waiting('On vérifie que la vidéo se lit'));
+    // Si ça dure, chaque appui de plus essaie une autre vidéo en même temps.
+    clearTimeout(pause.t);
+    pause.t = setTimeout(() => { if (app.querySelector('.veil') && probes.some(ig => ig.dataset.src)) fill('.extra', '<button class="btn sun go" id="more" data-act="toy" data-state="go"><i class="mark"></i><span>Tape vite plein de fois !</span><small>Chaque appui essaie une autre vidéo</small></button>'); }, 900);
+    return;
+  }
+  clearTimeout(pause.t);
+  fill('.extra', '');
   if (live) return fill('.ask', `<h2>C’est bon pour toi !</h2>${waiting(s.late?.length ? waitFor(s.late) : 'Ça commence')}`);
-  fill('.ask', `<h2>${swapped === s.next?.n ? 'On change de vidéo' : 'Prêt ?'}</h2>${readyBtn('Lancer')}`);
+  fill('.ask', `<h2>${swapped === s.next?.n ? 'Allez, une autre !' : 'Prêt ?'}</h2>${readyBtn('Lancer')}`);
 }
 
 function question(q, shown) {
+  clearTimeout(pause.t);
+  fill('.extra', '');
   const lock = shown || q.vote !== null;
   const who = pl(q.subject)?.name;
   const title = {
@@ -819,7 +983,7 @@ function onState(next) {
   const inGame = ['ready', 'question', 'reveal'].includes(s.phase);
   document.body.classList.toggle('playing', inGame);
   stayAwake();
-  if (inGame) silence(); else if (hush) hushed();
+  silence();
   if (inGame) {
     key = 'game';
     drawGame();
@@ -833,7 +997,17 @@ function onState(next) {
   }
   // Nouveau tirage à chaque arrivée dans le salon.
   const codes = arrived && !DEMO ? me.codes() : [];
-  if (codes.length) net.send('likes', { codes: sample(codes) }).catch(() => {});
+  if (codes.length) give(codes).catch(() => {});
+  train();
+}
+
+// Les vidéos déjà vérifiées d'abord, le reste au hasard.
+async function give(codes) {
+  given = net === bots ? codes : merge([...sample(codes.filter(c => goods.has(bare(c)))).slice(0, 20), ...sample(codes)]).slice(0, MAX_CODES);
+  await net.send('likes', { codes: given });
+  const known = given.map(bare).filter(c => goods.has(c));
+  if (known.length) await net.send('good', { codes: known });
+  count();
 }
 
 const copy = (text, ok) => navigator.clipboard.writeText(text).then(() => toast(ok), () => toast(text));
@@ -846,6 +1020,7 @@ app.addEventListener('click', async e => {
   if (act === 'zoom') return zoom();
   if (act === 'again') return reload(current());
   if (act === 'ready') return goNext(true);
+  if (act === 'toy') return jump();
   if (act === 'dice') return setLook(randomLook());
   if (b.dataset.look) return setLook(b.dataset.look);
   if (act === 'calm') { local.set('calme', !local.get('calme')); return calm(); }

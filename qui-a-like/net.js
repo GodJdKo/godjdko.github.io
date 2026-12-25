@@ -1,7 +1,7 @@
 // Deux façons de jouer avec la même interface : en ligne (serveur) ou en démo (tout dans la page).
-import { Room } from './engine.js?v=3396358801';
-import { samplePosts, samplesFor } from './samples.js?v=3396358801';
-import { MAX_CODES, postOf, shuffle } from './likes.js?v=3396358801';
+import { Room } from './engine.js?v=532009916';
+import { samplePosts, samplesFor } from './samples.js?v=532009916';
+import { MAX_CODES, postOf, shuffle } from './likes.js?v=532009916';
 
 const KEY = 'qui-a-like';
 const store = {
@@ -94,7 +94,7 @@ export function demo({ onState, codes = () => [] }) {
     async send(type, x = {}) {
       ({
         vote: () => room.vote('moi', x.choice), configure: () => room.configure('moi', x.settings),
-        likes: deal, start: () => room.start('moi'), ready: () => room.setReady('moi', x.n), bad: () => room.setBad('moi', x.code),
+        likes: deal, start: () => room.start('moi'), ready: () => room.setReady('moi', x.n), bad: () => room.setBad('moi', x.code), good: () => room.setGood('moi', x.codes),
         lobby: () => room.backToLobby('moi'), replace: () => room.replace('moi', x.code),
       })[type]();
     },
