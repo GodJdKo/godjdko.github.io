@@ -1,10 +1,9 @@
-import { online, demo } from './net.js?v=3595513647';
-import { samplePosts } from './samples.js?v=3595513647';
-import { bare, doubt, codesFromFile, merge, postOf, sample } from './likes.js?v=3595513647';
-import { newKey, upload, download, erase } from './profile.js?v=3595513647';
-import qrcode from './qr.js?v=3595513647';
-import { salon } from './salon.js?v=3595513647';
-import { COLORS, EYES, MOUTHS, EXTRAS, heart, parts, randomLook } from './avatar.js?v=3595513647';
+import { online, demo } from './net.js?v=2141634389';
+import { bare, doubt, codesFromFile, merge, postOf, sample } from './likes.js?v=2141634389';
+import { newKey, upload, download, erase } from './profile.js?v=2141634389';
+import qrcode from './qr.js?v=2141634389';
+import { salon } from './salon.js?v=2141634389';
+import { AVATARS, deco, face, isLook, randomLook } from './avatar.js?v=2141634389';
 
 const DEMO = document.documentElement.hasAttribute('data-demo');
 // Version sans serveur (GitHub Pages) : le créateur du salon tient la partie, le profil reste dans ce navigateur.
@@ -35,6 +34,19 @@ const pl = id => s.players.find(p => p.id === id);
 const nm = id => (id === s.me ? 'toi' : pl(id).name);
 const list = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} et ${a.at(-1)}`;
 
+// Bandeau défilant et pied de page, comme sur les vieux forums.
+const ticker = text => `<div class="ticker deco" aria-hidden="true"><p>${`<span>${text}</span>`.repeat(2)}</p></div>`;
+const footer = () => `<footer>${deco('chantier', 'wide')}
+  <div class="badges" aria-hidden="true"><span class="b1">100% gratuit</span><span class="b2">Sans mot de passe</span><span class="b3">Vu en 800 x 600</span><span class="b4">Fait avec des gifs</span></div>
+  ${deco('hello', 'hello')}<p class="visits deco">Compteur de visites (en panne depuis 2003) <img src="gifs/compteur.gif" alt=""></p>
+  <button class="link" id="calm" data-act="calm"></button>${deco('flammes', 'flames')}</footer>`;
+function calm() {
+  const on = !!local.get('calme');
+  document.body.classList.toggle('calm', on);
+  const b = document.getElementById('calm');
+  if (b) b.textContent = on ? 'Remettre le décor animé' : 'Couper le décor animé';
+}
+
 function home(error = '') {
   document.body.classList.remove('silent');
   if (hush) hushed();
@@ -45,12 +57,14 @@ function home(error = '') {
   const known = local.get('surnom') ?? '';
   const p = me.get();
   key = 'home';
-  const shots = ['montagne', 'pizza', 'chat'].map((t, i) => samplePosts([t])[[0, 0, 2][i]].media.src);
-  app.innerHTML = `<div class="home">
-    <div><h1>Qui a liké ?</h1>
+  app.innerHTML = `${ticker('★ Bienvenue sur le forum de ceux qui savent qui a liké ★ Pas de double post ★ Le code du salon se partage, les secrets aussi ★')}
+  <div class="home">
+    <div class="hero">${deco('feu', 'fire l')}<h1>Qui a liké ?</h1>${deco('feu', 'fire r')}
       <p class="lead">Une publication Instagram s'affiche. Devine qui, dans la bande, l'a likée.</p>
+      <div class="parade" aria-hidden="true">${[6, 9, 0, 13, 17].map(i => face(i)).join('')}</div>${deco('terre', 'earth')}${deco('neon', 'neon')}${deco('ballon', 'balloon')}</div>
+    <div class="card"><h2>Entrer sur le forum ${deco('new', 'inline')}</h2>
       <form id="f">
-        <div class="ident"><button type="button" class="myface" id="face" data-act="profile" aria-label="Changer mon avatar">${heart(myLook())}</button>
+        <div class="ident"><button type="button" class="myface" id="face" data-act="profile" aria-label="Changer mon avatar">${face(myLook())}</button>
           <div><label for="name">Ton prénom ou surnom</label><div class="field"><input id="name" maxlength="20" autocomplete="off" spellcheck="false" required></div></div></div>
         ${DEMO ? '<button class="btn" id="go">Essayer la démo</button>' : `<div class="join"><div><label for="code">Code du salon</label><div class="field"><input class="codefield" id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" value="${esc(invited)}"></div></div><button class="btn sun" id="enter" value="enter">Rejoindre</button></div>
         <button class="btn" id="go" value="create">Créer un salon</button>
@@ -58,9 +72,8 @@ function home(error = '') {
         <p class="note">${DEMO ? 'Démo : tes adversaires et toutes les publications sont inventés.' : 'Gratuit, sans connexion à Instagram et sans mot de passe.'}</p>
       </form>
       <button class="ticket" id="toprofile" data-act="profile">${p ? `<b>Profil de ${esc(p.name)} prêt</b>${p.codes.length} likes et reposts. Voir mon profil` : '<b>Première fois ? Crée ton profil</b>Ajoute tous tes likes d’un coup avec ton fichier Instagram'}</button></div>
-    <div class="pile">${shots.map(x => `<span class="shot"><img src="${x}" alt=""></span>`).join('')}
-      <div class="who">${heart(0)}</div><div class="who">${heart(1)}</div><div class="who">${heart(2)}</div></div>
-  </div>`;
+  </div>${footer()}`;
+  calm();
   const f = document.getElementById('f');
   const code = document.getElementById('code');
   document.getElementById('name').value = known;
@@ -99,22 +112,15 @@ const me = {
 };
 function myLook() {
   let look = local.get('avatar');
-  if (!look) local.set('avatar', look = randomLook());
+  if (!isLook(look)) local.set('avatar', look = randomLook());
   return look;
 }
-const ROWS = [['Couleur', COLORS], ['Yeux', EYES], ['Bouche', MOUTHS], ['Accessoire', EXTRAS]];
-function picker() {
-  const now = parts(myLook());
-  return `<div class="picker" id="picker"><div class="face">${heart(myLook())}<button class="btn" id="dice" data-act="dice">Au hasard</button></div><div class="rows">
-    ${ROWS.map(([name, set], r) => `<b>${name}</b><div class="row-pick" role="group" aria-label="${name}">${set.map((x, i) => { const l = [...now]; l[r] = i; return `<button data-part="${r}" data-i="${i}" id="part${r}-${i}" aria-label="${name} ${i + 1}" aria-pressed="${now[r] === i}">${r ? heart(l.join('-')) : `<i style="background:${x}"></i>`}</button>`; }).join('')}</div>`).join('')}</div></div>`;
-}
+const picker = () => `<div class="picker" id="picker"><div class="chosen">${face(myLook())}<div><b>${AVATARS[myLook()]}</b><button class="btn" id="dice" data-act="dice">Au hasard</button></div></div>
+  <div class="faces" role="group" aria-label="Avatars">${AVATARS.map((name, i) => `<button data-look="${i}" id="look${i}" aria-label="${name}" aria-pressed="${String(i) === myLook()}">${face(i)}</button>`).join('')}</div></div>`;
 function setLook(look) {
   local.set('avatar', look);
-  const old = document.getElementById('picker');
-  const at = [...old.querySelectorAll('.row-pick')].map(r => r.scrollLeft);
   const focus = document.activeElement?.id;
-  old.outerHTML = picker();
-  document.querySelectorAll('.row-pick').forEach((r, i) => { r.scrollLeft = at[i]; });
+  document.getElementById('picker').outerHTML = picker();
   document.getElementById(focus)?.focus({ preventScroll: true });
 }
 
@@ -170,7 +176,7 @@ function profile() {
   s = null;
   key = 'profile';
   const p = me.get();
-  const head = `<div class="top"><b>Mon profil</b><button class="link" id="home" data-act="home">Retour au jeu</button></div>`;
+  const head = `<div class="top"><b>${deco('webmaster', 'inline')}Mon profil</b><button class="link" id="home" data-act="home">Retour au jeu</button></div>`;
   const avatar = `<div class="card"><h2>Ton avatar</h2>${picker()}</div>`;
   if (p && !editing && SOLO) {
     app.innerHTML = `${head}${avatar}<div class="ready solo"><div><h1>C'est prêt !</h1><p class="lead">${esc(p.name)}, ${p.codes.length} likes et reposts trouvés dans ton fichier. Ils restent dans ce navigateur. Dans un salon, seuls 40 posts tirés au hasard sont partagés avec la partie, chiffrés.</p>
@@ -212,18 +218,18 @@ function lobby() {
   const boss = s.host === s.me;
   const dis = boss ? '' : 'disabled';
   const seg = (k, vals, unit) => `<div class="seg">${vals.map(v => `<button id="${k}${v}" data-set="${k}" data-v="${v}" ${dis} aria-pressed="${s.settings[k] === v}">${v}${unit}</button>`).join('')}</div>`;
-  return `<div class="top"><b>Qui a liké ?</b><button class="link" id="leave" data-act="leave">Quitter</button></div>
+  return `${ticker('★ On attend les retardataires ★ Vérifie tes likes ★ Ne triche pas, on te voit ★')}<div class="top"><b>${deco('etoile', 'inline')}Qui a liké ?</b><button class="link" id="leave" data-act="leave">Quitter</button></div>
   <div class="lobby"><div>
     <div class="invite">${net === bots ? `<h2>${DEMO ? 'Salon de démo' : 'Partie avec des bots'}</h2><p>${DEMO ? 'Tout est inventé ici.' : 'Tes posts sont répartis au hasard entre toi et quatre bots.'}</p>`
       : `<p><b>Code du salon</b></p><p class="code">${s.code}</p><button class="btn" id="copy" data-act="copy">Inviter mes amis</button>${SOLO && boss ? '<p class="note or">Ton téléphone tient la partie : garde cette page ouverte à l’écran pendant tout le jeu.</p>' : ''}`}</div>
     ${DEMO ? '' : mine()}
-    <div class="card"><h2>Joueurs</h2><ul class="players">${s.players.map(p => `<li class="${p.online ? '' : 'off'}">${heart(p.look, p.count ? '' : 'sad')}
+    <div class="card"><h2>Membres en ligne ${deco('ordi', 'inline')}</h2><ul class="players">${s.players.map(p => `<li class="${p.online ? '' : 'off'}">${face(p.look, p.count ? '' : 'sad')}
       <p class="name">${esc(p.name)}</p><p class="note ${p.count ? '' : 'bad'}">${p.count ? `${p.count} like${p.count > 1 ? 's' : ''}` : 'sans likes'}</p></li>`).join('')}</ul></div>
-  </div><div class="card"><h2>Mode de jeu</h2>
+  </div><div class="card"><h2>Mode de jeu ${deco('new', 'inline')}</h2>
     <div class="modes">${Object.entries(MODES).map(([k, [t, d]]) => `<button class="mode" id="mode-${k}" data-set="mode" data-v="${k}" ${dis} aria-pressed="${s.settings.mode === k}"><b>${t}</b>${d}</button>`).join('')}</div>
     <b>Manches</b>${seg('rounds', [5, 10, 15], '')}<b>Temps par manche</b>${seg('seconds', [15, 30, 60], ' s')}
     ${boss ? `<button class="btn" id="start" data-act="start" ${s.blocker ? 'disabled' : ''}>Lancer la partie</button>` : ''}
-    ${boss ? `<p class="why">${esc(s.blocker ?? 'Quand tout le monde est là, appuie 1 fois.')}</p>` : waiting(s.blocker ?? `On attend que ${pl(s.host)?.name ?? 'le créateur'} lance la partie`)}</div></div>`;
+    ${boss ? `<p class="why">${esc(s.blocker ?? 'Quand tout le monde est là, appuie 1 fois.')}</p>` : waiting(s.blocker ?? `On attend que ${pl(s.host)?.name ?? 'le créateur'} lance la partie`)}</div></div>${footer()}`;
 }
 
 // Lecteur officiel d'Instagram. « sandbox » sans fenêtres ni navigation : aucun toucher ne peut ouvrir Instagram.
@@ -602,7 +608,7 @@ function cell(w, i) {
 function drawGame() {
   if (!app.querySelector('.game')) {
     html.clear();
-    app.innerHTML = '<div class="game"><div class="plays"></div><div class="hud"></div><div class="rail"></div><div class="ask"></div></div>';
+    app.innerHTML = `<div class="game"><div class="plays"></div><div class="hud"></div><div class="rail"></div><div class="ask"></div><div class="stage" aria-hidden="true">${deco('tele', 'tv')}${deco('etoile3d', 's1')}${deco('neon', 's2')}${deco('etoile', 's3')}${deco('argent', 's4')}${deco('ballon', 's5')}${face(0, 'deco s6')}</div></div>`;
     fit.disconnect();
     fit.observe(app.querySelector('.ask'));
     fit.observe(app.querySelector('.game'));
@@ -670,7 +676,7 @@ function drawGame() {
   }
   const shown = s.phase === 'reveal' && !live;
   const quiz = q && !live;
-  game.className = `game ${quiz ? q.type : live && next.grid ? 'intrus' : ''} ${shown ? 'shown' : ''}`;
+  game.className = `game ${quiz ? q.type : live && next.grid ? 'intrus' : ''} ${shown ? 'shown' : ''} ${quiz || live ? '' : 'idle-stage'}`;
   if (quiz) question(q, shown); else pause(live, begun);
   const time = s.phase === 'question' ? q : s.wait;
   fill('.hud', `${time ? `<div class="time"><i data-t="${s.phase}${q?.n ?? next?.n}" style="transform:scaleX(${(time.left / time.ms).toFixed(1)});animation-duration:${Math.ceil(time.left / 1000)}s"></i></div>` : ''}
@@ -710,10 +716,10 @@ function question(q, shown) {
   }[q.type]();
   const cls = c => (shown ? (q.answers.includes(c) ? 'right' : 'dim') : q.vote === c ? 'mine' : '');
   const by = c => (shown ? Object.entries(q.votes).filter(([, v]) => v === c).map(([id]) => id) : []);
-  const voters = c => (by(c).length ? `<span class="by" title="Choisi par ${esc(list(by(c).map(nm)))}">${by(c).map(id => heart(pl(id).look)).join('')}</span>` : '');
+  const voters = c => (by(c).length ? `<span class="by" title="Choisi par ${esc(list(by(c).map(nm)))}">${by(c).map(id => face(pl(id).look)).join('')}</span>` : '');
   let opts = '';
   if (q.type === 'vf') opts = `<div class="opts two">${q.choices.map(c => `<button class="opt vf ${cls(c)}" id="o${c}" data-vote="${c}" ${lock ? 'disabled' : ''}>${c === 'vrai' ? 'Vrai' : 'Faux'}${voters(c)}</button>`).join('')}</div>`;
-  else if (q.type !== 'intrus') opts = `<div class="opts">${q.choices.map((c, i) => `<button class="opt ${cls(c)}" id="o${i}" data-vote="${esc(c)}" ${lock ? 'disabled' : ''}>${heart(pl(c).look)}<span class="name">${esc(pl(c).name)}</span>${voters(c)}</button>`).join('')}</div>`;
+  else if (q.type !== 'intrus') opts = `<div class="opts">${q.choices.map((c, i) => `<button class="opt ${cls(c)}" id="o${i}" data-vote="${esc(c)}" ${lock ? 'disabled' : ''}>${face(pl(c).look)}<span class="name">${esc(pl(c).name)}</span>${voters(c)}</button>`).join('')}</div>`;
   else app.querySelectorAll('.play.grid:not(.next) .cell').forEach((el, i) => {
     const c = String(i);
     el.className = `cell ${cls(c)}`;
@@ -726,7 +732,7 @@ function question(q, shown) {
   const last = !s.next;
   fill('.rail', DEMO || shown ? '' : `${s.host === s.me ? `<button id="replace" data-act="replace">${icon('other')}<span>Changer</span></button>` : ''}${q.type === 'intrus' ? '' : `<button id="again" data-act="again">${icon('again')}<span>Revoir</span></button><button id="zoom" data-act="zoom">${icon('zoom')}<span>Agrandir</span></button>`}`);
   fill('.ask', `${tabs}${credit}<h2>${esc(title)}</h2>${opts}
-      ${shown ? `<div class="gains">${gains}</div><div class="score">${ranked().map(p => `<span class="${p.online ? '' : 'off'}">${heart(p.look)}${p.score}</span>`).join('')}</div><div class="after">${last ? (s.host === s.me ? readyBtn('Voir le podium') : waiting(`${pl(s.host)?.name ?? 'Le créateur'} affiche le podium`)) : readyBtn('Manche suivante')}</div>` : '<p class="status" id="status" role="status"></p>'}`);
+      ${shown ? `<div class="gains">${gains}</div><div class="score">${ranked().map(p => `<span class="${p.online ? '' : 'off'}">${face(p.look)}${p.score}</span>`).join('')}</div><div class="after">${last ? (s.host === s.me ? readyBtn('Voir le podium') : waiting(`${pl(s.host)?.name ?? 'Le créateur'} affiche le podium`)) : readyBtn('Manche suivante')}</div>` : '<p class="status" id="status" role="status"></p>'}`);
   patch();
 }
 
@@ -736,9 +742,9 @@ function end() {
   const r = ranked();
   const top = r.filter(p => p.score === r[0].score);
   const place = p => r.findIndex(x => x.score === p.score) + 1;
-  const step = (p, h) => (p ? `<li>${heart(p.look)}<p class="name">${esc(p.name)}</p><div class="step" style="height:${h}px"><p class="big">${place(p)}</p><b>${p.score} pts</b></div></li>` : '<li></li>');
-  return `<div class="end"><h2>${top.length > 1 ? 'Égalité !' : top[0].id === s.me ? 'Tu gagnes !' : `${esc(top[0].name)} gagne !`}</h2>
-    <ul class="podium">${step(r[1], 110)}${step(r[0], 160)}${step(r[2], 86)}</ul>
+  const step = (p, h, first) => (p ? `<li>${first ? deco('feu', 'winner') : ''}${face(p.look)}<p class="name">${esc(p.name)}</p><div class="step" style="height:${h}px"><p class="big">${place(p)}</p><b>${p.score} pts</b></div></li>` : '<li></li>');
+  return `${ticker('★ Félicitations ★ Le perdant offre les pizzas ★ Une revanche ? ★')}<div class="end">${deco('etoiles', 'wide')}<h2>${top.length > 1 ? 'Égalité !' : top[0].id === s.me ? 'Tu gagnes !' : `${esc(top[0].name)} gagne !`}</h2>
+    <ul class="podium">${step(r[1], 110)}${step(r[0], 160, true)}${step(r[2], 86)}</ul>
     <div class="rest">${r.length > 3 ? `<ol>${r.slice(3).map(p => `<li><span>${place(p)}. ${esc(p.name)}</span><span>${p.score} pts</span></li>`).join('')}</ol>` : '<b>Quelle bande !</b>'}</div>
     <div class="row" style="justify-content:center">${s.host === s.me ? '<button class="btn sun" id="lobby" data-act="lobby">Rejouer</button>' : `<p style="color:#fff"><b>${esc(pl(s.host)?.name ?? '')} peut relancer une partie.</b></p>`}<button class="link" id="leave" data-act="leave">Quitter</button></div></div>`;
 }
@@ -804,6 +810,7 @@ function onState(next) {
     const focus = document.activeElement?.id;
     key = JSON.stringify(s);
     app.innerHTML = s.phase === 'lobby' ? lobby() : end();
+    calm();
     if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
     if (first) scrollTo(0, 0);
   }
@@ -823,7 +830,8 @@ app.addEventListener('click', async e => {
   if (act === 'again') return reload(current());
   if (act === 'ready') return goNext(true);
   if (act === 'dice') return setLook(randomLook());
-  if (b.dataset.part) { const l = parts(myLook()); l[b.dataset.part] = Number(b.dataset.i); return setLook(l.join('-')); }
+  if (b.dataset.look) return setLook(b.dataset.look);
+  if (act === 'calm') { local.set('calme', !local.get('calme')); return calm(); }
   try {
     if (act === 'replace') {
       const ig = current();

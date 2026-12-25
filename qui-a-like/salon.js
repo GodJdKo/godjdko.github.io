@@ -1,7 +1,7 @@
 // Vraies parties sans serveur à nous : le navigateur du créateur tient la partie, un relais public fait suivre les messages.
 // Rien de lourd ne passe ici : chaque téléphone charge ses vidéos directement chez Instagram.
-import { Room } from './engine.js?v=3595513647';
-import { postOf, sample } from './likes.js?v=3595513647';
+import { Room } from './engine.js?v=2141634389';
+import { postOf, sample } from './likes.js?v=2141634389';
 
 // Relais MQTT publics et gratuits. On les utilise tous à la fois : il suffit qu'un seul réponde des deux côtés.
 export const RELAYS = ['wss://mqtt.eclipseprojects.io/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];

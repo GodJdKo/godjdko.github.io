@@ -1,7 +1,7 @@
 // Deux façons de jouer avec la même interface : en ligne (serveur) ou en démo (tout dans la page).
-import { Room } from './engine.js?v=3595513647';
-import { samplePosts, samplesFor } from './samples.js?v=3595513647';
-import { MAX_CODES, postOf, shuffle } from './likes.js?v=3595513647';
+import { Room } from './engine.js?v=2141634389';
+import { samplePosts, samplesFor } from './samples.js?v=2141634389';
+import { MAX_CODES, postOf, shuffle } from './likes.js?v=2141634389';
 
 const KEY = 'qui-a-like';
 const store = {
@@ -48,7 +48,7 @@ export function online({ onState, onGone }) {
 
 // `codes` (version d'essai) : les vrais posts du joueur, répartis au hasard entre lui et les joueurs fictifs.
 export function demo({ onState, codes = () => [] }) {
-  const BOTS = [['Léa', ['montagne', 'chat'], '1-4-0-8'], ['Karim', ['foot', 'jeu'], '2-2-1-11'], ['Nina', ['pizza', 'plante'], '3-3-3-3'], ['Jules', ['concert', 'plage'], '4-5-5-4']];
+  const BOTS = [['Léa', ['montagne', 'chat'], '8'], ['Karim', ['foot', 'jeu'], '10'], ['Nina', ['pizza', 'plante'], '6'], ['Jules', ['concert', 'plage'], '9']];
   let room;
   let asked = null;
   // Les joueurs fictifs répondent après un délai, justes un peu plus d'une fois sur deux.

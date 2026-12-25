@@ -37,14 +37,13 @@ export class Room {
 
   player(id) { return this.players.find(p => p.id === id); }
 
-  // look : avatar choisi (« couleur-yeux-bouche-accessoire »), sinon le premier libre.
+  // look : avatar choisi (numéro du gif), le premier libre s'il manque ou s'il est déjà pris.
   addPlayer(id, name, avatar) {
     if (this.players.length >= MAX_PLAYERS) throw new Error('Le salon est plein.');
     if (this.players.some(p => p.name.toLowerCase() === name.toLowerCase())) throw new Error('Ce nom est déjà dans le salon.');
-    const taken = new Set(this.players.map(p => p.look));
-    let look = 0;
-    while (taken.has(look)) look++;
-    if (/^\d{1,2}(-\d{1,2}){3}$/.test(avatar)) look = avatar;
+    const taken = new Set(this.players.map(p => String(p.look)));
+    let look = String(avatar);
+    if (!/^\d{1,2}$/.test(look) || taken.has(look)) for (look = 0; taken.has(String(look));) look++;
     const p = { id, name, look, score: 0, posts: [], status: 'todo', online: true };
     this.players.push(p);
     this.host ??= id;
