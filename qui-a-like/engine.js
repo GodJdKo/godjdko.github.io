@@ -2,7 +2,7 @@
 export const MODES = ['who', 'vf', 'intrus', 'mystere', 'mix'];
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 12;
-const WAIT_MS = 20000; // au-delà, la manche suivante part sans les retardataires
+const WAIT_MS = 40000; // au-delà, la manche suivante part sans les retardataires
 
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => {
@@ -37,12 +37,14 @@ export class Room {
 
   player(id) { return this.players.find(p => p.id === id); }
 
-  addPlayer(id, name) {
+  // look : avatar choisi (« couleur-yeux-bouche-accessoire »), sinon le premier libre.
+  addPlayer(id, name, avatar) {
     if (this.players.length >= MAX_PLAYERS) throw new Error('Le salon est plein.');
     if (this.players.some(p => p.name.toLowerCase() === name.toLowerCase())) throw new Error('Ce nom est déjà dans le salon.');
     const taken = new Set(this.players.map(p => p.look));
     let look = 0;
     while (taken.has(look)) look++;
+    if (/^\d{1,2}(-\d{1,2}){3}$/.test(avatar)) look = avatar;
     const p = { id, name, look, score: 0, posts: [], status: 'todo', online: true };
     this.players.push(p);
     this.host ??= id;
@@ -76,6 +78,7 @@ export class Room {
   }
 
   fixHost() {
+    if (this.keepHost) return; // la partie vit dans le navigateur du créateur
     if (this.player(this.host)?.online) return;
     this.host = (this.players.find(p => p.online) ?? this.players[0])?.id ?? null;
   }
@@ -110,11 +113,13 @@ export class Room {
   }
 
   // Chaque joueur lance la manche suivante quand il veut ; elle démarre quand tout le monde y est.
-  setReady(id, n) {
+  // « seen » : ce joueur a la preuve que la vidéo joue, donc elle n'est pas bloquée.
+  setReady(id, n, seen) {
     if (!this.player(id) || !['ready', 'reveal'].includes(this.phase)) return;
     if (!this.next) { if (id === this.host) this.go(); return; }
     if (n !== this.next.n || this.ready.has(id)) return;
     this.ready.add(id);
+    if (seen === true) this.next.seen = true;
     if (!this.checkReady()) this.onChange();
   }
 
@@ -126,17 +131,40 @@ export class Room {
     return true;
   }
 
-  // Un téléphone n'arrive pas à charger un post de la manche suivante : on en tire une autre avant de la montrer.
+  // Un téléphone n'arrive pas à lire un post de la manche suivante : on le remplace avant de la montrer.
   setBad(id, code) {
-    if (!this.player(id) || !this.next?.posts.some(p => p.code === code)) return;
-    this.bad.add(code);
-    this.prepare();
+    if (!this.player(id) || ![...this.next?.posts ?? [], ...this.q?.posts ?? []].some(p => p.code === code)) return;
+    this.ban([code]);
+  }
+
+  ban(codes) {
+    if (!Array.isArray(codes)) return;
+    codes.slice(0, 300).forEach(c => { if (typeof c === 'string') this.bad.add(c); });
+    if (!this.next?.posts.some(p => this.bad.has(p.code))) return;
+    if (!this.swap()) this.prepare();
+    this.ready.clear();
     this.onChange();
   }
 
-  // Post illisible en pleine manche : n'importe quel joueur peut en tirer un autre.
+  // À plusieurs posts, on ne remplace que les illisibles : les autres vidéos sont déjà lancées.
+  swap() {
+    const { next } = this;
+    if (next.type !== 'intrus' && next.type !== 'mystere') return false;
+    const owner = this.player(next.subject);
+    for (const [i, post] of next.posts.entries()) {
+      if (!this.bad.has(post.code)) continue;
+      const odd = next.type === 'intrus' && next.answers[0] === String(i);
+      const pool = odd ? this.players.filter(p => p !== owner).flatMap(p => this.fresh(p)).filter(x => !this.owners(x).includes(owner.id)) : this.fresh(owner);
+      if (!pool.length) return false;
+      next.posts[i] = pick(pool);
+      this.used.add(next.posts[i].code);
+    }
+    return true;
+  }
+
+  // Seul le créateur du salon peut changer une manche en cours.
   replace(id, code) {
-    if (!this.player(id) || this.phase !== 'question') return;
+    if (id !== this.host || this.phase !== 'question') return;
     if (this.q.posts.some(p => p.code === code)) this.bad.add(code);
     this.round--;
     this.q = null;
@@ -290,7 +318,7 @@ export class Room {
     this.wait('reveal');
   }
 
-  // Ce qu'un joueur a le droit de voir. La réponse n'y figure qu'à la révélation.
+  // Ce qu'un joueur a le droit de voir. La réponse n'y figure qu'à la révélation. Sans joueur : la vue commune à tous.
   view(id) {
     const { q } = this;
     const v = {
@@ -303,7 +331,7 @@ export class Room {
     const show = ({ code, media, caption, creator, url }) => ({ code, media, caption, creator, url });
     if (this.phase === 'ready' || this.phase === 'reveal') {
       // Tous les posts partent d'avance pour se charger ; ni le mode ni la réponse ne partent avec.
-      v.next = this.next && { n: this.next.n, grid: this.next.type === 'intrus', posts: this.next.posts.map(show) };
+      v.next = this.next && { n: this.next.n, grid: this.next.type === 'intrus', seen: this.next.seen, posts: this.next.posts.map(show) };
       v.ready = this.ready.has(id);
       v.late = this.late().map(p => p.id);
       v.wait = this.patient ? null : { left: Math.max(0, this.deadline - Date.now()), ms: WAIT_MS };
@@ -319,6 +347,7 @@ export class Room {
       choices: this.choices(),
       vote: q.votes[id]?.choice ?? null,
       voted: Object.keys(q.votes).length,
+      who: Object.keys(q.votes),
       voters: this.voters().length,
       left: Math.max(0, this.deadline - Date.now()),
       ms: q.ms,
@@ -331,4 +360,28 @@ export class Room {
   }
 
   close() { clearTimeout(this.timer); }
+
+  // Le téléphone du créateur peut recharger la page : la partie reprend où elle en était.
+  save(idOf) {
+    const post = p => idOf(p);
+    const round = q => q && { ...q, posts: q.posts.map(post) };
+    const { code, host, settings, phase, round: n, subjects, count, deadline } = this;
+    return {
+      code, host, settings, phase, round: n, subjects, count, deadline, used: [...this.used], bad: [...this.bad], ready: [...this.ready],
+      players: this.players.map(p => ({ ...p, posts: p.posts.map(post) })), q: round(this.q), next: round(this.next),
+    };
+  }
+
+  static restore(o, postOf, onChange) {
+    const r = new Room(o.code, onChange);
+    const round = q => q && { ...q, posts: q.posts.map(postOf) };
+    Object.assign(r, o, {
+      used: new Set(o.used), bad: new Set(o.bad), ready: new Set(o.ready), q: round(o.q), next: round(o.next),
+      players: o.players.map(p => ({ ...p, posts: p.posts.map(postOf) })),
+    });
+    const left = Math.max(500, o.deadline - Date.now());
+    if (r.phase === 'question') r.timer = setTimeout(() => { r.q.clue = r.q.posts.length; r.reveal(); }, left);
+    else if (r.phase === 'ready' || r.phase === 'reveal') r.timer = setTimeout(() => r.go(), left);
+    return r;
+  }
 }

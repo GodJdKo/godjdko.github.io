@@ -1,16 +1,17 @@
-import { online, demo } from './net.js?v=623862806';
-import { samplePosts } from './samples.js?v=623862806';
-import { bare, codesFromFile, merge, postOf, sample } from './likes.js?v=623862806';
-import { newKey, upload, download, erase } from './profile.js?v=623862806';
-import qrcode from './qr.js?v=623862806';
+import { online, demo } from './net.js?v=2808913481';
+import { samplePosts } from './samples.js?v=2808913481';
+import { bare, codesFromFile, merge, postOf, sample } from './likes.js?v=2808913481';
+import { newKey, upload, download, erase } from './profile.js?v=2808913481';
+import qrcode from './qr.js?v=2808913481';
+import { salon } from './salon.js?v=2808913481';
+import { COLORS, EYES, MOUTHS, EXTRAS, heart, parts, randomLook } from './avatar.js?v=2808913481';
 
 const DEMO = document.documentElement.hasAttribute('data-demo');
-// Version d'essai sans serveur : vrais posts, adversaires fictifs, profil gardé dans ce navigateur.
+// Version sans serveur (GitHub Pages) : le créateur du salon tient la partie, le profil reste dans ce navigateur.
 const SOLO = document.documentElement.hasAttribute('data-solo');
 const ALONE = DEMO || SOLO;
 const app = document.getElementById('app');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const LOOKS = ['#ffd23f', '#4cc9f0', '#80ed99', '#ff9f1c', '#b794f6', '#ffffff', '#2ec4b6', '#f7a6c4', '#a3b18a', '#90a8ff', '#e9c46a', '#c9d6df'];
 const MODES = {
   who: ['Qui a liké ?', "Un post s'affiche. Qui l'a liké ?"],
   vf: ['Vrai ou faux', 'Ce joueur a-t-il vraiment liké ça ?'],
@@ -30,25 +31,13 @@ function toast(msg) {
   toast.t = setTimeout(() => { t.textContent = ''; }, 3500);
 }
 
-// Chaque joueur est un cœur : une couleur et une tête.
-function heart(look, mood = '') {
-  const c = LOOKS[look % LOOKS.length];
-  const k = mood === 'sly' ? 1 : look % 4;
-  const eye = [
-    '<circle cx="37" cy="42" r="6"/><circle cx="63" cy="42" r="6"/>',
-    '<path d="M28 38h18a9 9 0 0 1-18 0zM54 38h18a9 9 0 0 1-18 0z"/>',
-    '<path d="M24 34h52v7q-3 13-14 12-9-1-12-11-3 10-12 11-11 1-14-12z"/>',
-    '<circle cx="37" cy="42" r="6"/><path d="M55 43q8-8 16 0" fill="none" stroke="#26060f" stroke-width="5" stroke-linecap="round"/>',
-  ][k];
-  const mouth = mood === 'sad' ? 'M40 68q10-9 20 0' : ['M39 60q11 12 22 0', 'M41 63q12 5 18-4', 'M42 64h16', 'M38 59q12 14 24 0'][k];
-  return `<svg class="heart" viewBox="0 0 100 94" aria-hidden="true"><path d="M50 92C18 68 3 50 3 29 3 13 15 3 28 3c10 0 18 5 22 13C54 8 62 3 72 3c13 0 25 10 25 26 0 21-15 39-47 63z" fill="${c}" stroke="#26060f" stroke-width="4"/><g fill="#26060f">${eye}</g><path d="${mouth}" fill="none" stroke="#26060f" stroke-width="5" stroke-linecap="round"/></svg>`;
-}
-
 const pl = id => s.players.find(p => p.id === id);
 const nm = id => (id === s.me ? 'toi' : pl(id).name);
 const list = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} et ${a.at(-1)}`;
 
 function home(error = '') {
+  document.body.classList.remove('silent');
+  awake?.release();
   document.body.classList.remove('playing');
   s = null;
   editing = false;
@@ -60,29 +49,39 @@ function home(error = '') {
     <div><h1>Qui a liké ?</h1>
       <p class="lead">Une publication Instagram s'affiche. Devine qui, dans la bande, l'a likée.</p>
       <form id="f">
-        <div><label for="name">Ton prénom ou surnom</label><div class="field"><input id="name" maxlength="20" autocomplete="off" spellcheck="false" required></div></div>
-        ${ALONE ? '' : `<div><label for="code">Code du salon <span class="note">(vide pour en créer un)</span></label><div class="field"><input class="codefield" id="code" maxlength="4" autocomplete="off" value="${esc(invited)}"></div></div>`}
-        <button class="btn" id="go">${SOLO ? 'Jouer' : DEMO ? 'Essayer la démo' : invited ? 'Rejoindre' : "C'est parti"}</button>
-        <p class="note">${SOLO ? 'Version d’essai : tu joues contre des joueurs fictifs, avec tes vrais posts. Ton fichier reste sur ton téléphone.' : DEMO ? 'Démo : tes adversaires et toutes les publications sont inventés.' : 'Gratuit, sans connexion à Instagram et sans mot de passe.'}</p>
+        <div class="ident"><button type="button" class="myface" id="face" data-act="profile" aria-label="Changer mon avatar">${heart(myLook())}</button>
+          <div><label for="name">Ton prénom ou surnom</label><div class="field"><input id="name" maxlength="20" autocomplete="off" spellcheck="false" required></div></div></div>
+        ${DEMO ? '<button class="btn" id="go">Essayer la démo</button>' : `<div class="join"><div><label for="code">Code du salon</label><div class="field"><input class="codefield" id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" value="${esc(invited)}"></div></div><button class="btn sun" id="enter" value="enter">Rejoindre</button></div>
+        <button class="btn" id="go" value="create">Créer un salon</button>
+        <button class="btn soft" id="bots" value="bots">Jouer avec des bots</button>`}
+        <p class="note">${DEMO ? 'Démo : tes adversaires et toutes les publications sont inventés.' : 'Gratuit, sans connexion à Instagram et sans mot de passe.'}</p>
       </form>
-      <button class="ticket" id="toprofile" data-act="profile">${p ? `<b>Profil de ${esc(p.name)} prêt</b>${p.codes.length} likes et reposts. Voir mon QR code` : '<b>Première fois ? Crée ton profil</b>Ajoute tous tes likes d’un coup avec ton fichier Instagram'}</button></div>
+      <button class="ticket" id="toprofile" data-act="profile">${p ? `<b>Profil de ${esc(p.name)} prêt</b>${p.codes.length} likes et reposts. Voir mon profil` : '<b>Première fois ? Crée ton profil</b>Ajoute tous tes likes d’un coup avec ton fichier Instagram'}</button></div>
     <div class="pile">${shots.map(x => `<span class="shot"><img src="${x}" alt=""></span>`).join('')}
       <div class="who">${heart(0)}</div><div class="who">${heart(1)}</div><div class="who">${heart(2)}</div></div>
   </div>`;
   const f = document.getElementById('f');
   const code = document.getElementById('code');
-  code?.addEventListener('input', () => { document.getElementById('go').textContent = code.value ? 'Rejoindre' : "C'est parti"; });
   document.getElementById('name').value = known;
   f.addEventListener('submit', async e => {
     e.preventDefault();
     const name = cleanName(document.getElementById('name').value);
     if (!validName(name)) return toast("Écris un prénom ou un surnom, 20 lettres au plus.");
-    const go = document.getElementById('go');
-    go.disabled = true;
-    try {
-      await net.join(name, code?.value.trim());
-      local.set('surnom', name);
-    } catch (err) { toast(err.message); go.disabled = false; }
+    // Entrée au clavier : rejoindre si un code est écrit.
+    const how = DEMO ? 'bots' : e.submitter?.id === 'enter' && !code.value ? 'create' : e.submitter?.value ?? 'create';
+    const wanted = how === 'enter' ? code.value.trim() : '';
+    if (how === 'enter' && !/^[a-z]{4}$/i.test(wanted)) return toast('Le code du salon fait 4 lettres.');
+    const go = how === 'enter' ? document.getElementById('enter') : e.submitter ?? document.getElementById('go');
+    const label = go.textContent;
+    f.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    go.textContent = 'Connexion…';
+    net = how === 'bots' ? bots : real;
+    local.set('surnom', name);
+    try { await net.join(name, { code: wanted, look: myLook(), bad: [...unreadable].slice(-150) }); } catch (err) {
+      toast(err.message);
+      f.querySelectorAll('button').forEach(b => { b.disabled = false; });
+      go.textContent = label;
+    }
   });
   if (error) toast(error);
 }
@@ -97,6 +96,27 @@ const me = {
   set(p) { local.set('profil', p); if (p) local.set('surnom', p.name); },
   codes: () => (me.get()?.codes ?? []).filter(c => !unreadable.has(bare(c))),
 };
+function myLook() {
+  let look = local.get('avatar');
+  if (!look) local.set('avatar', look = randomLook());
+  return look;
+}
+const ROWS = [['Couleur', COLORS], ['Yeux', EYES], ['Bouche', MOUTHS], ['Accessoire', EXTRAS]];
+function picker() {
+  const now = parts(myLook());
+  return `<div class="picker" id="picker"><div class="face">${heart(myLook())}<button class="btn" id="dice" data-act="dice">Au hasard</button></div><div class="rows">
+    ${ROWS.map(([name, set], r) => `<b>${name}</b><div class="row-pick" role="group" aria-label="${name}">${set.map((x, i) => { const l = [...now]; l[r] = i; return `<button data-part="${r}" data-i="${i}" id="part${r}-${i}" aria-label="${name} ${i + 1}" aria-pressed="${now[r] === i}">${r ? heart(l.join('-')) : `<i style="background:${x}"></i>`}</button>`; }).join('')}</div>`).join('')}</div></div>`;
+}
+function setLook(look) {
+  local.set('avatar', look);
+  const old = document.getElementById('picker');
+  const at = [...old.querySelectorAll('.row-pick')].map(r => r.scrollLeft);
+  const focus = document.activeElement?.id;
+  old.outerHTML = picker();
+  document.querySelectorAll('.row-pick').forEach((r, i) => { r.scrollLeft = at[i]; });
+  document.getElementById(focus)?.focus({ preventScroll: true });
+}
+
 // Posts qui ne se lisent pas ici : ce navigateur ne les propose plus jamais.
 const unreadable = new Set(local.get('illisibles') ?? []);
 function forgetPost(code) {
@@ -135,8 +155,8 @@ const byFile = `<label class="btn file" for="file">Choisir le fichier</label><in
 const EXPORT = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
 
 function mine() {
-  const n = SOLO ? me.codes().length : pl(s.me).count;
-  if (n) return `<div class="card mine"><h2>Tes likes sont prêts</h2><p>${n} posts ${SOLO ? 'trouvés dans ton fichier, mélangés' : 'tirés au hasard dans ton profil, renouvelés'} à chaque partie.</p></div>`;
+  const n = net === bots ? me.codes().length : pl(s.me).count;
+  if (n) return `<div class="card mine"><h2>Tes likes sont prêts</h2><p>${n} posts ${net === bots ? 'trouvés dans ton fichier, mélangés' : 'tirés au hasard dans ton profil, renouvelés'} à chaque partie.</p></div>`;
   return `<div class="card mine"><h2>Il manque tes likes</h2>
     <p>Dépose ici le fichier que tu as reçu d'Instagram, sans le dézipper.</p>${byFile}
     <p class="note or">Pas encore de fichier ? <a href="${EXPORT}" target="_blank" rel="noopener noreferrer">Demande-le à Instagram</a> : seulement « J'aime » et les reposts, format JSON. En attendant, tu peux déjà jouer et deviner les likes des autres.</p>
@@ -150,8 +170,9 @@ function profile() {
   key = 'profile';
   const p = me.get();
   const head = `<div class="top"><b>Mon profil</b><button class="link" id="home" data-act="home">Retour au jeu</button></div>`;
+  const avatar = `<div class="card"><h2>Ton avatar</h2>${picker()}</div>`;
   if (p && !editing && SOLO) {
-    app.innerHTML = `${head}<div class="ready solo"><div><h1>C'est prêt !</h1><p class="lead">${esc(p.name)}, ${p.codes.length} likes et reposts trouvés dans ton fichier. Ils restent dans ce navigateur, rien n'est envoyé.</p>
+    app.innerHTML = `${head}${avatar}<div class="ready solo"><div><h1>C'est prêt !</h1><p class="lead">${esc(p.name)}, ${p.codes.length} likes et reposts trouvés dans ton fichier. Ils restent dans ce navigateur. Dans un salon, seuls 40 posts tirés au hasard sont partagés avec la partie, chiffrés.</p>
       <button class="btn sun" id="play" data-act="home">Jouer</button>
       <div class="row"><button class="link" id="edit" data-act="edit">Mettre à jour mes likes</button><button class="link" id="forget" data-act="forget">Effacer mes likes</button></div></div></div>${feed(p)}`;
     return watch();
@@ -162,7 +183,7 @@ function profile() {
     qr.addData(link);
     qr.make();
     profile.link = link;
-    app.innerHTML = `${head}<div class="ready ${PHONE ? 'phone' : ''}"><div class="qr">${qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true })}</div>
+    app.innerHTML = `${head}${avatar}<div class="ready ${PHONE ? 'phone' : ''}"><div class="qr">${qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true })}</div>
       <div><h1>C'est prêt !</h1><p class="lead">${esc(p.name)}, ${p.codes.length} likes et reposts. ${PHONE ? 'Tu peux jouer. Le QR code sert seulement à retrouver ton profil sur un autre appareil.' : 'Scanne ce code avec ton téléphone pour y retrouver ton profil et jouer.'}</p>
       ${PHONE ? '<button class="btn sun" id="play" data-act="home">Jouer</button>' : ''}
       ${DEMO ? '<p class="lead">Dans la démo, ce code est un exemple et rien n’est enregistré sur le site.</p>' : `<div class="row"><button class="btn" id="copyp" data-act="copyp">Copier mon lien</button></div>
@@ -174,14 +195,14 @@ function profile() {
     return watch();
   }
   const name = p?.name ?? local.get('surnom') ?? '';
-  app.innerHTML = `${head}<div class="card setup"><h2>${p ? 'Mets à jour tes likes' : 'Crée ton profil'}</h2><p>${p ? 'Demande un nouveau fichier et dépose-le ici : les nouveaux likes s’ajoutent aux anciens, donc une période courte suffit.' : 'Une seule fois, sur ton téléphone ou ton ordinateur. Tous tes likes et reposts arrivent d’un coup.'}</p>
+  app.innerHTML = `${head}${avatar}<div class="card setup"><h2>${p ? 'Mets à jour tes likes' : 'Crée ton profil'}</h2><p>${p ? 'Demande un nouveau fichier et dépose-le ici : les nouveaux likes s’ajoutent aux anciens, donc une période courte suffit.' : 'Une seule fois, sur ton téléphone ou ton ordinateur. Tous tes likes et reposts arrivent d’un coup.'}</p>
     <ol class="steps">
       <li><label for="pname">Ton prénom ou surnom</label><div class="field"><input id="pname" maxlength="20" autocomplete="off" spellcheck="false" value="${esc(name)}"></div></li>
       <li><b>Demande ton fichier à Instagram</b><p><a class="btn sun ask-file" href="${EXPORT}" target="_blank" rel="noopener noreferrer">Ouvrir la page d'Instagram</a></p>
         <p>Touche « Créer un export », ton compte, puis « Exporter vers l'appareil ». Avant de lancer, change ces trois réglages :</p>
         <ul class="ticks"><li>Informations : seulement « J'aime », et les reposts s'ils apparaissent</li><li>Période : ${p ? 'depuis ta dernière mise à jour' : 'depuis le début'}</li><li>Format : JSON, car HTML est choisi d'office</li></ul>
         <p class="note">Instagram te prévient quand le fichier est prêt, souvent en quelques heures. Télécharge-le vite : il reste disponible 4 jours. Tu peux fermer cette page en attendant.</p></li>
-      <li><b>Dépose le fichier reçu</b><p>Tel quel, sans le dézipper. S'il y en a plusieurs, choisis-les tous. ${SOLO ? 'Le jeu trie tout seul, et rien ne quitte ton téléphone.' : "Le jeu trie tout seul et chiffre la liste avant de l'enregistrer."}</p><div id="drop">${byFile}${PHONE ? '' : '<p class="note">ou glisse-le ici</p>'}</div></li>
+      <li><b>Dépose le fichier reçu</b><p>Tel quel, sans le dézipper. S'il y en a plusieurs, choisis-les tous. ${SOLO ? 'Le jeu trie tout seul, et le fichier ne quitte pas ton téléphone.' : "Le jeu trie tout seul et chiffre la liste avant de l'enregistrer."}</p><div id="drop">${byFile}${PHONE ? '' : '<p class="note">ou glisse-le ici</p>'}</div></li>
     </ol></div>`;
   document.getElementById('pname').addEventListener('input', e => { const n = cleanName(e.target.value); if (validName(n)) local.set('surnom', n); });
 }
@@ -192,8 +213,8 @@ function lobby() {
   const seg = (k, vals, unit) => `<div class="seg">${vals.map(v => `<button id="${k}${v}" data-set="${k}" data-v="${v}" ${dis} aria-pressed="${s.settings[k] === v}">${v}${unit}</button>`).join('')}</div>`;
   return `<div class="top"><b>Qui a liké ?</b><button class="link" id="leave" data-act="leave">Quitter</button></div>
   <div class="lobby"><div>
-    <div class="invite">${ALONE ? `<h2>${SOLO ? 'Salon d’essai' : 'Salon de démo'}</h2><p>${SOLO ? 'Tes posts sont répartis au hasard entre toi et quatre joueurs fictifs. ' : ''}Dans le vrai jeu, un code et un lien à envoyer à tes amis apparaissent ici.</p>`
-      : `<p><b>Code du salon</b></p><p class="code">${s.code}</p><button class="btn" id="copy" data-act="copy">Copier le lien d'invitation</button>`}</div>
+    <div class="invite">${net === bots ? `<h2>${DEMO ? 'Salon de démo' : 'Partie avec des bots'}</h2><p>${DEMO ? 'Tout est inventé ici.' : 'Tes posts sont répartis au hasard entre toi et quatre bots.'}</p>`
+      : `<p><b>Code du salon</b></p><p class="code">${s.code}</p><button class="btn" id="copy" data-act="copy">Inviter mes amis</button>${SOLO && boss ? '<p class="note or">Ton téléphone tient la partie : garde cette page ouverte à l’écran pendant tout le jeu.</p>' : ''}`}</div>
     ${DEMO ? '' : mine()}
     <div class="card"><h2>Joueurs</h2><ul class="players">${s.players.map(p => `<li class="${p.online ? '' : 'off'}">${heart(p.look, p.count ? '' : 'sad')}
       <p class="name">${esc(p.name)}</p><p class="note ${p.count ? '' : 'bad'}">${p.count ? `${p.count} like${p.count > 1 ? 's' : ''}` : 'sans likes'}</p></li>`).join('')}</ul></div>
@@ -205,25 +226,103 @@ function lobby() {
 }
 
 // Lecteur officiel d'Instagram. « sandbox » sans fenêtres ni navigation : aucun toucher ne peut ouvrir Instagram.
-const embed = m => `<span class="ig" data-src="${esc(m.src)}" ${m.reel ? 'data-reel' : ''}><iframe src="${esc(m.src.replace('/p/', m.reel ? '/reel/' : '/p/'))}embed/" title="Publication Instagram" sandbox="allow-scripts allow-same-origin" allow="autoplay; encrypted-media" scrolling="no"></iframe></span>`;
+const embed = m => `<span class="ig" data-src="${esc(m.src)}" ${m.reel ? 'data-reel' : ''}></span>`;
 const codeOf = ig => ig.dataset.src.split('/').at(-2);
 
-// Le lecteur annonce qu'il se charge, puis sa hauteur. Un post supprimé ou privé n'annonce jamais sa hauteur.
-addEventListener('message', e => {
-  if (e.origin !== 'https://www.instagram.com' || typeof e.data !== 'string') return;
-  const f = [...app.querySelectorAll('.ig iframe')].find(x => x.contentWindow === e.source);
-  if (!f) return;
-  let m;
-  try { m = JSON.parse(e.data); } catch { return; }
-  const ig = f.parentElement;
-  if (m.type === 'LOADING') ig.lost = setTimeout(() => lost(ig), 2000);
-  if (m.type !== 'MEASURE' || !(m.details?.height > 0)) return;
-  clearTimeout(ig.lost);
-  f.style.height = `${m.details.height}px`;
-  ig.dataset.ok = '';
-  place(ig.closest('.m'));
-  aim();
-});
+// Savoir si une vidéo joue vraiment, alors que la page n'a pas le droit de regarder dans le lecteur.
+// Le lecteur est placé dans un cadre à nous qui déclare une pochette (Media Session). Le navigateur ne va chercher
+// cette pochette que si un son démarre dans ce cadre : une vidéo « Regarder sur Instagram » ne la demande jamais.
+let order = 0;
+function frame(box) {
+  const f = document.createElement('iframe');
+  f.allow = 'autoplay; encrypted-media';
+  f.title = 'Publication Instagram';
+  box.append(f);
+  const w = f.contentWindow;
+  w.document.body.style.cssText = 'margin:0;overflow:hidden;background:#fff';
+  box.seq = ++order;
+}
+function listen(box, name) {
+  const w = box.firstElementChild.contentWindow;
+  try {
+    const src = new URL(`pochette.png?${name}-${box.seq}`, document.baseURI).href;
+    w.navigator.mediaSession.metadata = new w.MediaMetadata({ title: 'Qui a liké ?', artwork: [{ src, sizes: '256x256', type: 'image/png' }] });
+    new w.PerformanceObserver(l => { if (l.getEntries().some(e => e.name === src)) box.heard?.(); }).observe({ type: 'resource', buffered: true });
+  } catch { /* navigateur sans Media Session : on ne saura pas */ }
+}
+// Un premier cadre vide reçoit le signal quand rien ne joue, sinon certains navigateurs demanderaient les pochettes trop tôt.
+const idle = document.createElement('div');
+idle.className = 'idle';
+document.body.append(idle);
+frame(idle);
+listen(idle, 'repos');
+
+// Deux chargements à la fois au plus, pour ménager le téléphone.
+const queue = [];
+let loading = 0;
+function mount(m) {
+  const ig = m.querySelector('.ig');
+  if (!ig.seq) frame(ig);
+  listen(ig, codeOf(ig));
+  const f = ig.firstElementChild;
+  ig.heard = () => {
+    if (!ig.fired) { ig.early = true; return; } // signal avant l'appui : il ne veut rien dire ici
+    ig.sound ??= performance.now() - ig.fired;
+    ig.told?.();
+  };
+  f.contentWindow.addEventListener('message', e => {
+    if (e.origin !== 'https://www.instagram.com' || typeof e.data !== 'string') return;
+    let d;
+    try { d = JSON.parse(e.data); } catch { return; }
+    // Le lecteur annonce qu'il se charge, puis sa hauteur. Un post supprimé ou privé n'annonce jamais sa hauteur.
+    if (d.type === 'LOADING') ig.lost = setTimeout(() => { ig.free?.(); lost(ig); }, 2000);
+    if (d.type !== 'MEASURE' || !(d.details?.height > 0)) return;
+    clearTimeout(ig.lost);
+    ig.free?.();
+    f.style.height = ig.player.style.height = `${d.details.height}px`;
+    place(m);
+    // Un carrousel ignore les appuis pendant un court instant après s'être annoncé.
+    clearTimeout(ig.soon);
+    const ready = () => { ig.dataset.ok = ''; place(m); aim(); };
+    if ('ok' in ig.dataset || 'reel' in ig.dataset) ready(); else ig.soon = setTimeout(ready, 900);
+  });
+  queue.push(ig);
+  pump();
+}
+function pump() {
+  while (loading < 2 && queue.length) {
+    const ig = queue.shift();
+    if (!ig.isConnected) continue;
+    loading++;
+    const { document: d } = ig.firstElementChild.contentWindow;
+    const p = ig.player = d.createElement('iframe');
+    p.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+    p.allow = 'autoplay; encrypted-media';
+    p.style.cssText = 'display:block;width:326px;height:616px;border:0';
+    p.src = `${ig.dataset.src.replace('/p/', 'reel' in ig.dataset ? '/reel/' : '/p/')}embed/`;
+    let once = false;
+    ig.free = () => { if (once) return; once = true; loading--; pump(); };
+    setTimeout(ig.free, 6000);
+    d.body.append(p);
+  }
+}
+
+// Réponse après l'appui : true (la vidéo joue), false (bloquée), null (impossible à dire).
+let slowest = 0;
+async function plays(ig) {
+  if (!('reel' in ig.dataset) || ig.early) return null;
+  // Une vidéo déjà lancée dans un cadre plus ancien garderait le signal pour elle.
+  // (Celles de la manche d'avant sont retirées au moment de l'appui.)
+  if ([...ig.closest('.play').querySelectorAll('.ig')].some(x => x !== ig && x.sound !== undefined && x.seq < ig.seq)) return null;
+  const sure = local.get('signal'); // déjà vu fonctionner sur cet appareil
+  const mute = local.get('muets') ?? 0; // vidéos lancées sans jamais recevoir de signal : cet appareil n'en donne pas
+  if (!sure && mute > 5) return null;
+  const limit = sure ? (slowest ? Math.min(8000, Math.max(3500, slowest * 4)) : 6000) : 1500;
+  if (ig.sound === undefined) await Promise.race([new Promise(r => { ig.told = r; }), new Promise(r => setTimeout(r, limit))]);
+  if (ig.sound !== undefined) { slowest = Math.max(slowest, ig.sound); local.set('signal', 1); return true; }
+  if (!sure) local.set('muets', mute + 1);
+  return sure && navigator.onLine && document.visibilityState === 'visible' ? false : null;
+}
 
 function lost(ig) {
   if (!ig.isConnected) return;
@@ -231,7 +330,6 @@ function lost(ig) {
   forgetPost(code);
   if (ig.closest('.feed')) return ig.closest('.post').remove();
   if (s?.next?.posts.some(p => p.code === code)) net.send('bad', { code }).catch(() => {});
-  else if (s?.phase === 'question') net.send('replace', { code }).catch(() => {});
 }
 
 // Le lecteur d'Instagram fait 326 px de large : un bandeau de 54 px, le média, puis environ 154 px de boutons.
@@ -283,7 +381,8 @@ function cover(ig, m) {
   const r = m.getBoundingClientRect();
   const total = ig.firstElementChild.offsetHeight;
   const mh = Math.min(media, Math.max(120, total - haut - LECTEUR.bas));
-  const k = Math.max(b.width / (large - 10), b.height / (mh - 20));
+  // Seul le milieu de la vidéo passe sous le bouton : sur un carrousel, les bords portent les flèches.
+  const k = Math.max(b.width / 180, b.height / (mh - 20));
   const x = b.left - r.left + b.width / 2 - (large / 2) * k;
   const y = b.top - r.top + b.height / 2 - (haut + mh / 2) * k;
   const top = haut + mh / 2 - b.height / 2 / k;
@@ -291,28 +390,35 @@ function cover(ig, m) {
   ig.style.transform = `translate(${x}px,${y}px) scale(${k})`;
   ig.style.clipPath = `inset(${top}px ${side}px ${total - top - b.height / k}px ${side}px)`;
 }
+const nextPlayers = () => [...app.querySelectorAll('.play[data-next] .post:not(.spare) .ig')].sort((a, b) => a.closest('[data-i]').dataset.i - b.closest('[data-i]').dataset.i);
+const toFire = () => { const all = nextPlayers(); return s?.next?.grid ? all : all.slice(0, 1); };
 function aim() {
   const targets = new Map();
   const go = document.getElementById('ready');
+  const all = nextPlayers();
   // Tous les posts de la manche doivent avoir répondu, pour écarter à temps ceux qui n'existent plus.
-  const nexts = [...app.querySelectorAll('.play.next .ig')];
-  const loaded = nexts.every(ig => 'ok' in ig.dataset);
-  if (go && nexts.length && 'ok' in nexts[0].dataset && (loaded || Date.now() > patience)) targets.set(nexts[0], go);
+  const loaded = all.every(ig => 'ok' in ig.dataset);
+  const wait = !loaded && Date.now() < patience;
+  // Du cadre le plus récent au plus ancien, sinon le signal des suivantes serait perdu (voir « plays »).
+  const first = toFire().filter(ig => !ig.fired).sort((a, b) => b.seq - a.seq)[0];
+  // Une vidéo après l'autre : la suivante n'est proposée que lorsqu'on sait si la précédente joue.
+  const busy = toFire().some(ig => ig.fired && !ig.judged);
+  if (go && first && 'ok' in first.dataset && !wait && !busy) targets.set(first, go);
   if (s?.phase === 'question' && s.q.type === 'mystere') {
-    app.querySelectorAll('.play .post').forEach((p, i) => {
+    app.querySelectorAll('.play:not(.next) .post').forEach((p, i) => {
       const ig = p.querySelector('.ig[data-ok]');
       if (ig && i !== clue && s.q.posts[i]) targets.set(ig, document.getElementById(`clue${i}`));
     });
   }
-  app.querySelectorAll('.play .ig').forEach(ig => {
+  app.querySelectorAll('.play .post:not(.spare) .ig').forEach(ig => {
     ig.aim = targets.get(ig) ?? null;
     ig.closest('.post').classList.toggle('armed', !!ig.aim);
     place(ig.closest('.m'));
   });
   if (go) {
-    const wait = !loaded && Date.now() < patience;
-    go.disabled = wait;
-    go.textContent = wait ? 'Chargement…' : go.dataset.label;
+    go.disabled = wait || (busy && !!first);
+    const text = wait ? 'Chargement…' : go.dataset.label;
+    if (go.firstElementChild.textContent !== text) go.firstElementChild.textContent = text;
   }
 }
 let patience = 0; // passé ce moment, on peut continuer même si Instagram ne répond pas
@@ -322,23 +428,58 @@ setInterval(() => {
   const ig = document.activeElement?.tagName === 'IFRAME' && document.activeElement.parentElement;
   if (!ig || !ig.aim || caught === ig) return;
   caught = ig;
+  ig.fired = performance.now();
   ig.aim.classList.add('pressed');
   // On laisse l'appui se terminer dans le lecteur avant de le déplacer.
   setTimeout(() => {
     caught = null;
+    try { ig.firstElementChild.contentDocument.activeElement?.blur(); } catch { /* cadre retiré */ }
     document.activeElement?.blur();
     if (!ig.isConnected || !s) return;
-    if (ig.closest('.next')) goNext();
-    else showClue([...app.querySelectorAll('.play .post')].indexOf(ig.closest('.post')));
+    if (ig.closest('[data-next]')) fired(ig);
+    else {
+      showClue([...app.querySelectorAll('.play:not(.next) .post')].indexOf(ig.closest('.post')));
+      check(ig);
+    }
   }, PHONE ? 160 : 400);
-}, 60);
+}, 40);
 
-function goNext() {
+// La vidéo vient d'être lancée : on la cache tant qu'on n'a pas vu qu'elle joue.
+function fired(ig) {
+  ig.fired ??= performance.now();
+  ig.checked = check(ig);
+  try { navigator.vibrate?.(18); } catch { /* sans vibreur */ }
+  goNext();
+}
+async function check(ig) {
+  const post = ig.closest('.post');
+  if (local.get('signal') && 'reel' in ig.dataset && !ig.early) post.classList.add('veil');
+  let ok = await plays(ig);
+  // Un autre joueur l'a vue jouer : c'est le réseau d'ici qui est lent, pas la vidéo qui est bloquée.
+  if (ok === false && s?.next?.seen && ig.closest('[data-next]')) ok = null;
+  ig.proof = ok === true;
+  post.classList.remove('veil');
+  if (ok !== false || !ig.isConnected) { ig.judged = true; aim(); return true; }
+  const code = codeOf(ig);
+  forgetPost(code);
+  toast('Vidéo bloquée par Instagram, écartée.');
+  net.send('bad', { code }).catch(() => {});
+  return false;
+}
+
+// Appui sur le bouton : une vidéo de plus est lancée. Quand toutes le sont et jouent, on se dit prêt.
+async function goNext(skip) {
   if (!s.next) return net.send('ready', {}).catch(err => toast(err.message));
   const { n } = s.next;
-  s = { ...s, ready: true, late: s.late.filter(id => id !== s.me) };
+  const all = toFire();
+  if (skip) { const ig = all.find(x => !x.fired); if (ig) { ig.fired = performance.now(); ig.judged = true; ig.checked = Promise.resolve(true); } } // bouton touché sans lecteur dessous
   drawGame();
-  net.send('ready', { n }).catch(err => toast(err.message));
+  if (all.some(ig => !ig.fired)) return;
+  const good = await Promise.all(all.map(ig => ig.checked));
+  if (good.includes(false) || s?.next?.n !== n || s.ready || toFire().some(ig => !ig.fired)) return;
+  s = { ...s, ready: true, late: s.late?.filter(id => id !== s.me) };
+  drawGame();
+  net.send('ready', { n, seen: all.length > 0 && all.every(ig => ig.proof) }).catch(err => toast(err.message));
 }
 
 const feed = p => `<h2 class="feedtitle">Tes posts, comme dans le jeu</h2><div class="feed">${p.codes.filter(c => !unreadable.has(bare(c))).map(c => `<figure class="post embed" data-code="${esc(c)}"><span class="m"></span></figure>`).join('')}</div>`;
@@ -350,6 +491,7 @@ const near = new IntersectionObserver(list => {
     near.unobserve(target);
     const m = target.firstElementChild;
     m.innerHTML = embed(postOf(target.dataset.code).media);
+    mount(m);
     watchSize(m);
   }
 }, { rootMargin: '600px 0px' });
@@ -378,6 +520,16 @@ function fill(sel, text) {
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
 }
 
+// Une case de L'intrus. Son cadre de rechange est créé avant les quatre lecteurs : si la vidéo est bloquée,
+// la remplaçante y sera plus ancienne que celles qui jouent déjà, donc vérifiable elle aussi.
+function cell(w, i) {
+  const box = document.createElement('div');
+  box.className = 'cell';
+  box.dataset.i = i;
+  box.innerHTML = `<figure class="post embed spare"><span class="m"><span class="ig"></span></span></figure><button class="pick" id="p${w.n}o${i}" data-vote="${i}" disabled></button>`;
+  return box;
+}
+
 function drawGame() {
   if (!app.querySelector('.game')) {
     html.clear();
@@ -387,9 +539,12 @@ function drawGame() {
     fit.observe(app.querySelector('.game'));
   }
   const { q, next } = s;
-  const live = !!(next && s.ready); // j'ai lancé la vidéo suivante, j'attends les autres
   const game = app.querySelector('.game');
   const plays = game.firstElementChild;
+  // Mes vidéos de la manche suivante sont lancées, en tout ou partie : elles prennent l'écran.
+  const mineNow = next && plays.querySelector(`[data-n="${next.n}"]`);
+  const begun = !!mineNow && [...mineNow.querySelectorAll('.ig')].some(ig => ig.fired);
+  const live = !!next && (s.ready || begun);
   const want = [];
   if (q && !live) want.push({ n: q.n, grid: q.type === 'intrus', posts: q.posts });
   if (next) want.push(next);
@@ -400,23 +555,53 @@ function drawGame() {
       el = document.createElement('div');
       el.dataset.n = w.n;
       plays.append(el);
-      if (w === next) { patience = Date.now() + 8000; setTimeout(aim, 8100); }
+      if (w.grid) for (let i = w.posts.length - 1; i >= 0; i--) {
+        el.prepend(cell(w, i));
+        if (w.posts[i].media.kind === 'embed') frame(el.firstElementChild.querySelector('.ig'));
+        else el.querySelector('.spare').remove();
+      }
     }
     const waiting = w === next && !live;
     const was = el.classList.contains('next');
     el.className = `play ${w.grid ? 'grid' : 'one'} ${waiting ? 'next' : ''}`;
     if (!waiting && (was || !el.children.length)) clue = 0;
-    w.posts.forEach((p, i) => {
-      if (el.children[i]) return;
-      el.insertAdjacentHTML('beforeend', w.grid ? `<div class="cell">${figure(p)}<button class="pick" id="p${w.n}o${i}" data-vote="${i}" disabled></button></div>` : figure(p, i > 0));
-      const m = el.lastElementChild.querySelector('.embed .m');
-      if (m) watchSize(m);
-    });
+    el.toggleAttribute('data-next', w === next);
+    // Dernier d'abord : le signal de lecture va toujours au cadre le plus ancien (voir « plays »).
+    for (let i = w.posts.length - 1; i >= 0; i--) {
+      const p = w.posts[i];
+      let box = el.querySelector(`[data-i="${i}"]`);
+      if (box?.dataset.code !== p.code) {
+        if (!w.grid) {
+          box?.remove();
+          box = document.createElement('div');
+          box.className = 'solo';
+          box.dataset.i = i;
+          box.innerHTML = figure(p, i > 0);
+          el.insertBefore(box, [...el.children].find(x => Number(x.dataset.i) > i) ?? null);
+        } else if (box.dataset.code && box.querySelector('.spare') && p.media.kind === 'embed') {
+          box.querySelector('.post:not(.spare)').remove();
+          const post = box.querySelector('.spare');
+          post.classList.remove('spare');
+          const ig = post.querySelector('.ig');
+          ig.dataset.src = p.media.src;
+          ig.toggleAttribute('data-reel', !!p.media.reel);
+        } else {
+          box.querySelector('.post:not(.spare)')?.remove();
+          box.insertAdjacentHTML('afterbegin', figure(p));
+        }
+        box.dataset.code = p.code;
+        if (w === next) { patience = Date.now() + 8000; setTimeout(aim, 8100); }
+        const m = box.querySelector('.post.embed:not(.spare) .m');
+        if (m) { mount(m); watchSize(m); }
+      }
+      const ig = box.querySelector('.post:not(.spare) .ig');
+      if (w.grid) box.classList.toggle('dark', w === next && !!ig && !ig.fired && !s.ready);
+    }
   }
   const shown = s.phase === 'reveal' && !live;
   const quiz = q && !live;
   game.className = `game ${quiz ? q.type : live && next.grid ? 'intrus' : ''} ${shown ? 'shown' : ''}`;
-  if (quiz) question(q, shown); else pause(live);
+  if (quiz) question(q, shown); else pause(live, begun);
   const time = s.phase === 'question' ? q : s.wait;
   fill('.hud', `${time ? `<div class="time"><i data-t="${s.phase}${q?.n ?? next?.n}" style="transform:scaleX(${(time.left / time.ms).toFixed(1)});animation-duration:${Math.ceil(time.left / 1000)}s"></i></div>` : ''}
       <div class="top"><b>${Math.min(s.settings.rounds, s.round + (quiz ? 0 : 1))} / ${s.settings.rounds}</b>${shown && q.type !== 'intrus' && q.posts[clue]?.url ? `<a class="src" href="${esc(q.posts[clue].url)}" target="_blank" rel="noopener noreferrer">voir le post d’origine</a>` : ''}<button class="link" id="leave" data-act="leave">Quitter</button></div>`);
@@ -424,11 +609,16 @@ function drawGame() {
 }
 
 // Entre deux manches : la vidéo suivante est déjà chargée, elle démarre avec l'appui sur le bouton.
-const readyBtn = label => `<button class="btn sun" id="ready" data-act="ready" data-label="${label}">${label}</button>`;
-function pause(live) {
+const readyBtn = label => {
+  const n = s.next?.grid ? s.next.posts.filter(p => p.media.kind === 'embed').length : 0;
+  const lit = toFire().filter(ig => ig.fired).length;
+  return `<button class="btn sun" id="ready" data-act="ready" data-label="${label}"><span>${label}</span>${n ? `<span class="pips">${Array.from({ length: n }, (_, i) => `<i class="${i < lit ? 'on' : ''}"></i>`).join('')}</span>` : ''}</button>`;
+};
+function pause(live, begun) {
   fill('.rail', '');
-  fill('.ask', live ? `<h2>C’est parti !</h2><p class="status" role="status">On attend ${esc(list(s.late.map(id => pl(id).name)))}</p>`
-    : `<h2>Prêt ?</h2><p class="hello">${s.next?.posts[0].media.kind === 'embed' ? 'La vidéo démarre quand tu appuies.' : 'Le post s’affiche quand tu appuies.'}</p>${readyBtn('Lancer')}`);
+  if (live && begun && !s.ready && toFire().some(ig => !ig.fired)) return fill('.ask', `<h2>Encore !</h2><p class="hello">Un appui, une vidéo.</p>${readyBtn('Lancer la suivante')}`);
+  if (live) return fill('.ask', `<h2>C’est parti !</h2><p class="status" role="status">${s.ready && s.late?.length ? `On attend ${esc(list(s.late.map(id => pl(id)?.name ?? '')))}` : ''}</p>`);
+  fill('.ask', `<h2>Prêt ?</h2><p class="hello">${s.next?.posts[0].media.kind !== 'embed' ? 'Le post s’affiche quand tu appuies.' : s.next.grid ? 'Appuie quatre fois pour lancer les quatre vidéos.' : 'La vidéo démarre quand tu appuies.'}</p>${readyBtn('Lancer')}`);
 }
 
 function question(q, shown) {
@@ -456,7 +646,7 @@ function question(q, shown) {
   const gains = shown ? s.players.filter(p => q.gains[p.id]).map(p => `<span>${esc(p.name)} +${q.gains[p.id]}</span>`).join('') || '<span>Personne ne marque</span>' : '';
   const credit = q.type !== 'intrus' && q.posts[clue]?.creator ? `<p class="credit"><b>@${esc(q.posts[clue].creator)}</b> ${esc(q.posts[clue].caption)}</p>` : '';
   const last = !s.next;
-  fill('.rail', DEMO || shown ? '' : `<button id="replace" data-act="replace">${icon('other')}<span>Changer</span></button>${q.type === 'intrus' ? '' : `<button id="again" data-act="again">${icon('again')}<span>Revoir</span></button><button id="zoom" data-act="zoom">${icon('zoom')}<span>Agrandir</span></button>`}`);
+  fill('.rail', DEMO || shown ? '' : `${s.host === s.me ? `<button id="replace" data-act="replace">${icon('other')}<span>Changer</span></button>` : ''}${q.type === 'intrus' ? '' : `<button id="again" data-act="again">${icon('again')}<span>Revoir</span></button><button id="zoom" data-act="zoom">${icon('zoom')}<span>Agrandir</span></button>`}`);
   fill('.ask', `${tabs}${credit}<h2>${esc(title)}</h2>${opts}
       ${shown ? `<div class="gains">${gains}</div><div class="score">${ranked().map(p => `<span class="${p.online ? '' : 'off'}">${heart(p.look)}${p.score}</span>`).join('')}</div><div class="after">${last ? (s.host === s.me ? readyBtn('Voir le podium') : '') : readyBtn('Suivant')}</div>` : '<p class="status" id="status" role="status"></p>'}`);
   patch();
@@ -489,7 +679,7 @@ function patch() {
 
 // Changer d'indice : l'ancien est rechargé, sinon son son continuerait.
 function showClue(i) {
-  const posts = [...app.querySelectorAll('.play:not(.next) > .post')];
+  const posts = [...app.querySelectorAll('.play:not(.next) .post')];
   if (i === clue || !posts[i] || !s.q?.posts[i]) return;
   reload(posts[clue].querySelector('.ig'));
   clue = i;
@@ -499,8 +689,11 @@ function showClue(i) {
 
 function reload(ig) {
   if (!ig) return;
+  ig.early = true; // la pochette n'est demandée qu'une fois : plus rien à en apprendre
   delete ig.dataset.ok;
-  ig.firstElementChild.src = ig.firstElementChild.src;
+  delete ig.sound;
+  delete ig.fired;
+  if (ig.player) ig.player.src = ig.player.src;
 }
 
 function zoom() {
@@ -518,6 +711,7 @@ function onState(next) {
   s = next;
   const inGame = ['ready', 'question', 'reveal'].includes(s.phase);
   document.body.classList.toggle('playing', inGame);
+  stayAwake();
   if (inGame) {
     key = 'game';
     drawGame();
@@ -542,7 +736,9 @@ app.addEventListener('click', async e => {
   if (b.dataset.clue) return showClue(Number(b.dataset.clue));
   if (act === 'zoom') return zoom();
   if (act === 'again') return reload(current());
-  if (act === 'ready') return goNext();
+  if (act === 'ready') return goNext(true);
+  if (act === 'dice') return setLook(randomLook());
+  if (b.dataset.part) { const l = parts(myLook()); l[b.dataset.part] = Number(b.dataset.i); return setLook(l.join('-')); }
   try {
     if (act === 'replace') {
       const ig = current();
@@ -557,7 +753,9 @@ app.addEventListener('click', async e => {
     else if (act === 'copyp') await copy(profile.link, 'Lien copié, ouvre-le sur ton téléphone.');
     else if (act === 'forget') await forget();
     else if (act === 'copy') {
-      await copy(`${location.origin}${location.pathname}?s=${s.code}`, 'Lien copié, envoie-le à tes amis.');
+      const url = `${location.origin}${location.pathname}?s=${s.code}`;
+      if (PHONE && navigator.share) await navigator.share({ text: `Qui a liké ? Rejoins mon salon, code ${s.code}`, url }).catch(() => {});
+      else await copy(url, 'Lien copié, envoie-le à tes amis.');
     } else if (act) await net.send(act);
   } catch (err) { toast(err.message); }
 });
@@ -583,7 +781,18 @@ for (const t of ['dragover', 'drop']) app.addEventListener(t, e => {
   if (t === 'drop') readFiles(e.dataTransfer.files);
 });
 
-const net = ALONE ? demo({ onState, codes: SOLO ? () => me.codes() : undefined }) : online({ onState, onGone: home });
+const bots = demo({ onState, codes: DEMO ? undefined : () => me.codes() });
+const real = SOLO ? salon({ onState, onGone: home, onSilence }) : online({ onState, onGone: home });
+let net = DEMO ? bots : real;
+function onSilence(quiet) { document.body.classList.toggle('silent', quiet); }
+
+// L'écran reste allumé pendant le jeu, surtout chez le créateur dont le téléphone tient la partie.
+let awake = null;
+async function stayAwake() {
+  if (!s || awake || document.visibilityState !== 'visible') return;
+  try { awake = await navigator.wakeLock.request('screen'); awake.addEventListener('release', () => { awake = null; }); } catch { awake = null; }
+}
+document.addEventListener('visibilitychange', stayAwake);
 
 // Arrivée par le QR code ou le lien de profil, sinon simple mise à jour de la copie locale.
 async function sync() {
@@ -603,6 +812,7 @@ async function sync() {
     if (scanned) toast(err.status === 404 ? "Ce profil n'existe plus, recrée-le avec ton fichier Instagram." : err.message ?? 'Profil illisible.');
   }
 }
-if (!net.resume()) home();
+if (net.resume()) app.innerHTML = '<div class="back"><h2>On te remet dans ton salon…</h2><button class="btn" id="leave" data-act="leave">Annuler</button></div>';
+else home();
 sync();
 addEventListener('hashchange', sync);

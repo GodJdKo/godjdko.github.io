@@ -1,7 +1,7 @@
 // Deux façons de jouer avec la même interface : en ligne (serveur) ou en démo (tout dans la page).
-import { Room } from './engine.js?v=623862806';
-import { samplePosts, samplesFor } from './samples.js?v=623862806';
-import { MAX_CODES, postOf, shuffle } from './likes.js?v=623862806';
+import { Room } from './engine.js?v=2808913481';
+import { samplePosts, samplesFor } from './samples.js?v=2808913481';
+import { MAX_CODES, postOf, shuffle } from './likes.js?v=2808913481';
 
 const KEY = 'qui-a-like';
 const store = {
@@ -40,7 +40,7 @@ export function online({ onState, onGone }) {
   };
   return {
     resume() { if (me) listen(); return !!me; },
-    async join(name, code) { me = await post('api/join', { name, code }); store.set(me); listen(); },
+    async join(name, { code, look }) { me = await post('api/join', { name, code, look }); store.set(me); listen(); },
     send: (type, extra) => act({ ...me, type, ...extra }),
     async leave() { const old = me; es?.close(); me = null; store.set(null); await act({ ...old, type: 'leave' }).catch(() => {}); },
   };
@@ -48,7 +48,7 @@ export function online({ onState, onGone }) {
 
 // `codes` (version d'essai) : les vrais posts du joueur, répartis au hasard entre lui et les joueurs fictifs.
 export function demo({ onState, codes = () => [] }) {
-  const BOTS = [['Léa', ['montagne', 'chat']], ['Karim', ['foot', 'jeu']], ['Nina', ['pizza', 'plante']], ['Jules', ['concert', 'plage']]];
+  const BOTS = [['Léa', ['montagne', 'chat'], '1-4-0-8'], ['Karim', ['foot', 'jeu'], '2-2-1-11'], ['Nina', ['pizza', 'plante'], '3-3-3-3'], ['Jules', ['concert', 'plage'], '4-5-5-4']];
   let room;
   let asked = null;
   // Les joueurs fictifs répondent après un délai, justes un peu plus d'une fois sur deux.
@@ -81,13 +81,13 @@ export function demo({ onState, codes = () => [] }) {
   };
   return {
     resume: () => false,
-    async join(name) {
+    async join(name, { look } = {}) {
       if (BOTS.some(b => b[0].toLowerCase() === name.toLowerCase())) throw new Error('Ce nom est pris par un joueur de la démo.');
       asked = null;
       room = new Room('DEMO', () => { onState(room.view('moi')); botsPlay(); });
       room.patient = true;
-      room.addPlayer('moi', name);
-      BOTS.forEach(([id]) => room.addPlayer(id, id));
+      room.addPlayer('moi', name, look);
+      BOTS.forEach(([id, , l]) => room.addPlayer(id, id, l));
       room.configure('moi', { rounds: 5 });
       deal();
     },
