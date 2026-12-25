@@ -6,8 +6,10 @@ const KEEP = 2000;
 const FILES = /(^|\/)((liked_posts|likes_media_likes|likes)[^/]*|[^/]*reposts?[^/]*)\.(json|html)$/i;
 
 // Un reel est noté « r: » devant son identifiant : sa vidéo est verticale, le jeu peut l'afficher en plein écran.
-export const VALID = /^(r:)?[\w-]{5,14}$/;
-export const bare = code => code.replace('r:', '');
+// « x: » : format inconnu, peut-être un reel (profils créés avant que le jeu note les reels).
+export const VALID = /^([rx]:)?[\w-]{5,14}$/;
+export const bare = code => code.replace(/^[rx]:/, '');
+export const doubt = codes => (codes.some(c => c.startsWith('r:')) ? codes : codes.map(c => `x:${bare(c)}`));
 export function merge(codes) {
   const kinds = new Map();
   for (const c of codes) if (c !== bare(c) || !kinds.has(bare(c))) kinds.set(bare(c), c);
@@ -62,7 +64,7 @@ export async function codesFromFile(file) {
 export function postOf(id) {
   const code = bare(id);
   const src = `https://www.instagram.com/p/${code}/`;
-  return { code, caption: '', creator: '', url: src, media: { kind: 'embed', src, reel: code !== id } };
+  return { code, caption: '', creator: '', url: src, media: { kind: 'embed', src, reel: id.startsWith('r:'), maybe: id.startsWith('x:') } };
 }
 
 export function shuffle(codes) {

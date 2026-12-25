@@ -44,6 +44,17 @@ input{border:0;background:none;outline:0;width:100%;height:56px;padding:0 12px 0
 .picker{display:grid;grid-template-columns:150px 1fr;gap:20px;align-items:center;margin-top:16px}.picker .face{text-align:center}.picker .face .heart{width:120px;margin:22px auto 14px}.picker .face .btn{width:100%;padding:8px;min-height:46px;font-size:16px}
 .rows b{font-size:14px}.row-pick{display:flex;gap:6px;overflow-x:auto;padding:4px 2px 10px}.row-pick button{flex:none;width:58px;height:62px;padding:14px 8px 4px;border-radius:14px;background:#ffeef1;border:3px solid transparent}.row-pick button[aria-pressed=true]{border-color:var(--ink)}.row-pick i{display:block;width:36px;height:36px;margin:-6px auto 0;border-radius:50%;border:3px solid var(--ink)}
 .top+.card{margin-bottom:22px}
+/* Attente, chargement */
+.play.one:not(.next) .over .m::after{content:"Touche la vidéo pour la revoir";position:absolute;left:50%;top:14%;translate:-50%;padding:8px 14px;border-radius:12px;background:#12040acc;color:#fff;font-weight:800;font-size:15px;white-space:nowrap;pointer-events:none}
+.spin{display:inline-block;flex:none;width:1em;height:1em;border:3px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{rotate:1turn}}
+.btn .spin{margin-right:10px;vertical-align:-.12em}
+.wait{display:flex;gap:12px;align-items:center;font-weight:800;padding:14px 16px;border-radius:16px;border:2px dashed currentColor;margin-top:10px;min-height:56px}
+.btn.go{display:grid;grid-template-columns:auto auto;justify-content:center;align-items:center;column-gap:12px;min-height:72px;padding:10px 16px}
+.go>span:not(.pips){text-align:left}.go small{grid-column:1/-1;font-size:13px;font-weight:700}.go .pips{grid-column:1/-1}
+.go .mark{width:0;height:0;border:9px solid transparent;border-left:15px solid currentColor;border-right:0}
+.go:not([data-state=go]) .mark{width:20px;height:20px;border:3px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+.go:disabled{background:#ffffff2e;color:#fff;opacity:1}.go:disabled .pips i{border-color:#fff}.go:disabled .on{background:#fff}
+.check{color:#fff;margin:20px 0 0}
 /* Salon */
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;color:#fff;margin-bottom:18px}
 .top b{font-family:"Bagel Fat One";font-weight:400;font-size:24px}
@@ -125,7 +136,7 @@ summary{cursor:pointer;font-weight:700;padding:14px 0 4px}details ol{padding-lef
 .ask h2{font-size:clamp(24px,7vw,32px);margin-bottom:10px}
 .hello{margin-bottom:14px}.ask .btn{width:100%}.src{font-size:11px;color:#ffffff80;margin-right:auto;margin-left:4px;pointer-events:auto}
 .credit{font-size:14px;margin-bottom:6px}
-.status{font-weight:700;font-size:14px;margin-top:8px;min-height:1.45em}
+.status{display:flex;gap:10px;align-items:center;font-weight:700;font-size:14px;margin-top:8px;min-height:1.45em}.status b{margin-left:auto}
 .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(56px,1fr));gap:6px}
 .opts.two{grid-template-columns:1fr 1fr;gap:10px}
 .opt{position:relative;display:grid;justify-items:center;align-content:start;gap:3px;padding:6px 2px;border-radius:14px;min-height:76px}

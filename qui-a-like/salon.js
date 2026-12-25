@@ -1,7 +1,7 @@
 // Vraies parties sans serveur à nous : le navigateur du créateur tient la partie, un relais public fait suivre les messages.
 // Rien de lourd ne passe ici : chaque téléphone charge ses vidéos directement chez Instagram.
-import { Room } from './engine.js?v=2808913481';
-import { postOf, sample } from './likes.js?v=2808913481';
+import { Room } from './engine.js?v=3595513647';
+import { postOf, sample } from './likes.js?v=3595513647';
 
 // Relais MQTT publics et gratuits. On les utilise tous à la fois : il suffit qu'un seul réponde des deux côtés.
 export const RELAYS = ['wss://mqtt.eclipseprojects.io/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
@@ -125,7 +125,7 @@ const store = {
 const onWake = fn => globalThis.document?.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && fn());
 
 // Un post voyage sous la forme de son identifiant.
-const idOf = p => (p.media.reel ? 'r:' : '') + p.code;
+const idOf = p => (p.media.reel ? 'r:' : p.media.maybe ? 'x:' : '') + p.code;
 const pack = v => ({ ...v, q: v.q && { ...v.q, posts: v.q.posts.map(idOf) }, next: v.next && { ...v.next, posts: v.next.posts.map(idOf) } });
 const unpack = v => ({ ...v, q: v.q && { ...v.q, posts: v.q.posts.map(postOf) }, next: v.next && { ...v.next, posts: v.next.posts.map(postOf) } });
 
