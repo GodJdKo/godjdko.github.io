@@ -1,0 +1,290 @@
+// Moteur de jeu, sans réseau ni DOM : utilisé par le serveur et par la démo.
+export const MODES = ['who', 'vf', 'intrus', 'mystere', 'mix'];
+export const MIN_PLAYERS = 3;
+export const MAX_PLAYERS = 12;
+const REVEAL_MS = 9000;
+const BLUFF = 50;
+
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const shuffle = a => {
+  a = [...a];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+
+export class Room {
+  // onChange() est appelé à chaque changement que les joueurs doivent voir.
+  constructor(code, onChange = () => {}) {
+    this.code = code;
+    this.onChange = onChange;
+    this.players = [];
+    this.host = null;
+    this.settings = { mode: 'who', rounds: 10, seconds: 30 };
+    this.phase = 'lobby';
+    this.round = 0;
+    this.used = new Set();
+    this.subjects = [];
+    this.q = null;
+    this.timer = null;
+  }
+
+  player(id) { return this.players.find(p => p.id === id); }
+
+  addPlayer(id, name) {
+    if (this.players.length >= MAX_PLAYERS) throw new Error('Le salon est plein.');
+    if (this.players.some(p => p.name.toLowerCase() === name.toLowerCase())) throw new Error('Ce nom est déjà dans le salon.');
+    const taken = new Set(this.players.map(p => p.look));
+    let look = 0;
+    while (taken.has(look)) look++;
+    const p = { id, name, look, score: 0, posts: [], status: 'todo', online: true };
+    this.players.push(p);
+    this.host ??= id;
+    this.onChange();
+    return p;
+  }
+
+  setPosts(id, posts, status = posts.length ? 'ok' : 'todo') {
+    const p = this.player(id);
+    if (!p) return;
+    p.posts = posts;
+    p.status = status;
+    this.onChange();
+  }
+
+  setOnline(id, online) {
+    const p = this.player(id);
+    if (!p || p.online === online) return;
+    p.online = online;
+    this.fixHost();
+    this.checkAllVoted();
+    this.onChange();
+  }
+
+  removePlayer(id) {
+    const p = this.player(id);
+    if (!p) return;
+    if (this.phase === 'lobby') this.players = this.players.filter(x => x !== p);
+    else { p.online = false; p.left = true; }
+    this.fixHost();
+    this.checkAllVoted();
+    this.onChange();
+  }
+
+  fixHost() {
+    if (this.player(this.host)?.online) return;
+    this.host = (this.players.find(p => p.online) ?? this.players[0])?.id ?? null;
+  }
+
+  configure(id, s) {
+    if (id !== this.host || this.phase !== 'lobby') return;
+    if (MODES.includes(s.mode)) this.settings.mode = s.mode;
+    if ([5, 10, 15].includes(s.rounds)) this.settings.rounds = s.rounds;
+    if ([15, 30, 60].includes(s.seconds)) this.settings.seconds = s.seconds;
+    this.onChange();
+  }
+
+  // Renvoie la raison pour laquelle on ne peut pas lancer, ou null.
+  blocker() {
+    const n = this.players.length;
+    if (n < MIN_PLAYERS) return `Il faut au moins ${MIN_PLAYERS} joueurs.`;
+    if (this.players.filter(p => p.posts.length).length < 2) return 'Il faut les likes d’au moins 2 joueurs.';
+    const { mode } = this.settings;
+    if ((mode === 'intrus' || mode === 'mystere') && !this.players.some(p => p.posts.length >= 3))
+      return 'Ce mode demande un joueur avec au moins 3 likes.';
+    return null;
+  }
+
+  start(id) {
+    if (id !== this.host || this.phase !== 'lobby' || this.blocker()) return;
+    this.players.forEach(p => { p.score = 0; });
+    this.round = 0;
+    this.used.clear();
+    this.subjects = [];
+    this.next();
+  }
+
+  skip(id) { if (id === this.host && this.phase === 'reveal') this.next(); }
+
+  // Un post supprimé, privé ou bloqué ne se lit pas : n'importe quel joueur peut en tirer un autre.
+  replace(id) {
+    if (!this.player(id) || this.phase !== 'question') return;
+    this.round--;
+    this.next();
+  }
+
+  backToLobby(id) {
+    if (id !== this.host || this.phase !== 'end') return;
+    this.players = this.players.filter(p => !p.left);
+    this.phase = 'lobby';
+    this.q = null;
+    this.onChange();
+  }
+
+  next() {
+    clearTimeout(this.timer);
+    let q = null;
+    if (this.round < this.settings.rounds) {
+      q = this.build();
+      if (!q) { this.used.clear(); q = this.build(); }
+    }
+    if (!q) {
+      this.phase = 'end';
+      this.q = null;
+      this.onChange();
+      return;
+    }
+    this.round++;
+    this.phase = 'question';
+    this.q = { ...q, votes: {}, clue: q.type === 'mystere' ? 1 : q.posts.length };
+    const ms = this.settings.seconds * 1000;
+    this.q.ms = ms;
+    this.q.startedAt = Date.now();
+    this.setDeadline(ms);
+    if (q.type === 'mystere') this.scheduleClue();
+    else this.timer = setTimeout(() => this.reveal(), ms);
+    this.onChange();
+  }
+
+  setDeadline(ms) { this.deadline = Date.now() + ms; }
+
+  scheduleClue() {
+    const { q } = this;
+    this.timer = setTimeout(() => {
+      if (q.clue >= q.posts.length) return this.reveal();
+      q.clue++;
+      this.scheduleClue();
+      this.onChange();
+    }, q.ms / q.posts.length);
+  }
+
+  // Un joueur au hasard, chacun son tour.
+  subject(min) {
+    const ok = this.players.filter(p => this.fresh(p).length >= min);
+    if (!ok.length) return null;
+    const least = Math.min(...ok.map(p => this.subjects.filter(i => i === p.id).length));
+    return pick(ok.filter(p => this.subjects.filter(i => i === p.id).length === least));
+  }
+
+  fresh(p) { return p.posts.filter(x => !this.used.has(x.code)); }
+  owners(post) { return this.players.filter(p => p.posts.some(x => x.code === post.code)).map(p => p.id); }
+
+  build() {
+    const { mode } = this.settings;
+    const types = mode === 'mix' ? shuffle(MODES.slice(0, 4)) : [mode];
+    for (const type of types) {
+      for (let tries = 0; tries < 20; tries++) {
+        const q = this.buildOne(type);
+        if (!q) break;
+        if (!this.players.some(p => p.online && !q.insiders.includes(p.id))) continue;
+        q.posts.forEach(x => this.used.add(x.code));
+        this.subjects.push(q.subject);
+        return q;
+      }
+    }
+    return null;
+  }
+
+  buildOne(type) {
+    const s = this.subject(type === 'intrus' || type === 'mystere' ? 3 : 1);
+    if (!s) return null;
+    const mine = shuffle(this.fresh(s));
+    const foreign = () => shuffle(this.players.filter(p => p !== s).flatMap(p => this.fresh(p)))
+      .find(x => !this.owners(x).includes(s.id));
+    if (type === 'who') {
+      const owners = this.owners(mine[0]);
+      return { type, subject: s.id, posts: [mine[0]], answers: owners, insiders: owners };
+    }
+    if (type === 'mystere')
+      return { type, subject: s.id, posts: mine.slice(0, 3), answers: [s.id], insiders: [s.id] };
+    if (type === 'vf') {
+      const other = Math.random() < 0.5 ? foreign() : null;
+      return { type, subject: s.id, posts: [other ?? mine[0]], answers: [other ? 'faux' : 'vrai'], insiders: [s.id] };
+    }
+    const odd = foreign();
+    if (!odd) return null;
+    const posts = shuffle([...mine.slice(0, 3), odd]);
+    return { type, subject: s.id, posts, answers: [String(posts.indexOf(odd))], insiders: [s.id] };
+  }
+
+  choices() {
+    const { type, posts } = this.q;
+    if (type === 'vf') return ['vrai', 'faux'];
+    if (type === 'intrus') return posts.map((_, i) => String(i));
+    return this.players.filter(p => p.posts.length).map(p => p.id);
+  }
+
+  vote(id, choice) {
+    const { q } = this;
+    if (this.phase !== 'question' || !this.player(id) || q.insiders.includes(id) || q.votes[id]) return;
+    if (!this.choices().includes(choice) || choice === id) return;
+    q.votes[id] = { choice, at: Date.now() - q.startedAt, clue: q.clue };
+    if (!this.checkAllVoted()) this.onChange();
+  }
+
+  voters() { return this.players.filter(p => p.online && !this.q.insiders.includes(p.id)); }
+
+  checkAllVoted() {
+    if (this.phase !== 'question') return false;
+    const v = this.voters();
+    if (!v.length || !v.every(p => this.q.votes[p.id])) return false;
+    this.reveal();
+    return true;
+  }
+
+  reveal() {
+    clearTimeout(this.timer);
+    const { q } = this;
+    q.gains = {};
+    let fooled = 0;
+    for (const [id, v] of Object.entries(q.votes)) {
+      if (!q.answers.includes(v.choice)) { fooled++; continue; }
+      q.gains[id] = q.type === 'mystere'
+        ? [150, 100, 50][v.clue - 1]
+        : 100 + Math.round(50 * Math.max(0, 1 - v.at / q.ms));
+    }
+    if (fooled) q.insiders.forEach(id => { q.gains[id] = fooled * BLUFF; });
+    for (const p of this.players) p.score += q.gains[p.id] ?? 0;
+    this.phase = 'reveal';
+    this.setDeadline(REVEAL_MS);
+    this.timer = setTimeout(() => this.next(), REVEAL_MS);
+    this.onChange();
+  }
+
+  // Ce qu'un joueur a le droit de voir. La réponse n'y figure qu'à la révélation.
+  view(id) {
+    const { q } = this;
+    const v = {
+      code: this.code, phase: this.phase, me: id, host: this.host, settings: { ...this.settings },
+      round: this.round, blocker: this.phase === 'lobby' ? this.blocker() : null,
+      players: this.players.map(p => ({
+        id: p.id, name: p.name, look: p.look, score: p.score, status: p.status, count: p.posts.length, online: p.online,
+      })),
+    };
+    if (!q) return v;
+    const shown = this.phase === 'reveal';
+    v.q = {
+      type: q.type,
+      subject: q.type === 'vf' || q.type === 'intrus' || shown ? q.subject : null,
+      posts: q.posts.slice(0, shown ? undefined : q.clue)
+        .map(({ media, caption, creator, url }) => ({ media, caption, creator, url })),
+      total: q.posts.length,
+      choices: this.choices(),
+      insider: q.insiders.includes(id),
+      vote: q.votes[id]?.choice ?? null,
+      voted: Object.keys(q.votes).length,
+      voters: this.voters().length,
+      left: Math.max(0, this.deadline - Date.now()),
+      ms: shown ? REVEAL_MS : q.ms,
+    };
+    if (shown) Object.assign(v.q, {
+      answers: q.answers, gains: q.gains,
+      votes: Object.fromEntries(Object.entries(q.votes).map(([k, x]) => [k, x.choice])),
+    });
+    return v;
+  }
+
+  close() { clearTimeout(this.timer); }
+}
