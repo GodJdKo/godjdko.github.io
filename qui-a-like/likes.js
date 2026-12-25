@@ -1,11 +1,19 @@
 // Un identifiant plus long que 14 caractères est celui d'un compte privé : il ne s'afficherait pas.
 // Lit les likes et reposts d'un joueur dans son navigateur, depuis l'export officiel d'Instagram (zip, json, html).
-const LINK = /instagram\.com(?:\\?\/)+(?:[\w.]+(?:\\?\/)+)?(?:p|reel|reels|tv)(?:\\?\/)+([\w-]{5,14})(?![\w-])/g;
+const LINK = /instagram\.com(?:\\?\/)+(?:[\w.]+(?:\\?\/)+)?(p|reels?|tv)(?:\\?\/)+([\w-]{5,14})(?![\w-])/g;
 export const MAX_CODES = 40;
 const KEEP = 2000;
 const FILES = /(^|\/)((liked_posts|likes_media_likes|likes)[^/]*|[^/]*reposts?[^/]*)\.(json|html)$/i;
 
-export const codesIn = text => [...new Set([...text.matchAll(LINK)].map(m => m[1]))];
+// Un reel est noté « r: » devant son identifiant : sa vidéo est verticale, le jeu peut l'afficher en plein écran.
+export const VALID = /^(r:)?[\w-]{5,14}$/;
+export const bare = code => code.replace('r:', '');
+export function merge(codes) {
+  const kinds = new Map();
+  for (const c of codes) if (c !== bare(c) || !kinds.has(bare(c))) kinds.set(bare(c), c);
+  return [...kinds.values()];
+}
+export const codesIn = text => merge([...text.matchAll(LINK)].map(m => (m[1].startsWith('reel') ? 'r:' : '') + m[2]));
 
 async function zipEntries(file) {
   const tail = new DataView(await file.slice(Math.max(0, file.size - 65557)).arrayBuffer());
@@ -51,9 +59,10 @@ export async function codesFromFile(file) {
   return codes.slice(0, KEEP); // les plus récents d'abord, ils ont plus de chances d'exister encore
 }
 
-export function postOf(code) {
+export function postOf(id) {
+  const code = bare(id);
   const src = `https://www.instagram.com/p/${code}/`;
-  return { code, caption: '', creator: '', url: src, media: { kind: 'embed', src } };
+  return { code, caption: '', creator: '', url: src, media: { kind: 'embed', src, reel: code !== id } };
 }
 
 export function shuffle(codes) {
