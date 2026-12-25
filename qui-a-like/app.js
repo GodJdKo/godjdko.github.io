@@ -1,8 +1,8 @@
-import { online, demo } from './net.js?v=2035089752';
-import { samplePosts } from './samples.js?v=2035089752';
-import { bare, codesFromFile, merge, postOf, sample } from './likes.js?v=2035089752';
-import { newKey, upload, download, erase } from './profile.js?v=2035089752';
-import qrcode from './qr.js?v=2035089752';
+import { online, demo } from './net.js?v=623862806';
+import { samplePosts } from './samples.js?v=623862806';
+import { bare, codesFromFile, merge, postOf, sample } from './likes.js?v=623862806';
+import { newKey, upload, download, erase } from './profile.js?v=623862806';
+import qrcode from './qr.js?v=623862806';
 
 const DEMO = document.documentElement.hasAttribute('data-demo');
 // Version d'essai sans serveur : vrais posts, adversaires fictifs, profil gardé dans ce navigateur.
@@ -95,8 +95,14 @@ const local = {
 const me = {
   get: () => local.get('profil'),
   set(p) { local.set('profil', p); if (p) local.set('surnom', p.name); },
-  codes: () => me.get()?.codes ?? [],
+  codes: () => (me.get()?.codes ?? []).filter(c => !unreadable.has(bare(c))),
 };
+// Posts qui ne se lisent pas ici : ce navigateur ne les propose plus jamais.
+const unreadable = new Set(local.get('illisibles') ?? []);
+function forgetPost(code) {
+  unreadable.add(code);
+  local.set('illisibles', [...unreadable]);
+}
 const cleanName = v => v.trim().replace(/\s+/g, ' ');
 const validName = n => /^[\p{L}\p{N} ._'’-]{1,20}$/u.test(n);
 
@@ -198,16 +204,34 @@ function lobby() {
     <p class="why">${esc(s.blocker ?? (boss ? '' : `${pl(s.host)?.name ?? ''} lance la partie.`))}</p></div></div>`;
 }
 
-// Code d'intégration officiel : le script d'Instagram remplace chaque bloc par la publication.
-const embed = m => `<span class="ig" data-src="${esc(m.src)}" ${m.reel ? 'data-reel' : ''}><blockquote class="instagram-media" data-instgrm-permalink="${esc(m.src)}" data-instgrm-version="14"><a href="${esc(m.src)}" target="_blank" rel="noopener noreferrer">Voir sur Instagram</a></blockquote></span>`;
-function showEmbeds() {
-  if (!app.querySelector('blockquote.instagram-media')) return;
-  if (window.instgrm) return window.instgrm.Embeds.process();
-  if (document.getElementById('ig-js')) return;
-  const js = Object.assign(document.createElement('script'), { id: 'ig-js', src: 'https://www.instagram.com/embed.js', async: true });
-  js.onload = () => window.instgrm?.Embeds.process();
-  js.onerror = () => { js.remove(); toast('Instagram ne répond pas, vérifie ta connexion ou ton bloqueur de pub.'); };
-  document.head.append(js);
+// Lecteur officiel d'Instagram. « sandbox » sans fenêtres ni navigation : aucun toucher ne peut ouvrir Instagram.
+const embed = m => `<span class="ig" data-src="${esc(m.src)}" ${m.reel ? 'data-reel' : ''}><iframe src="${esc(m.src.replace('/p/', m.reel ? '/reel/' : '/p/'))}embed/" title="Publication Instagram" sandbox="allow-scripts allow-same-origin" allow="autoplay; encrypted-media" scrolling="no"></iframe></span>`;
+const codeOf = ig => ig.dataset.src.split('/').at(-2);
+
+// Le lecteur annonce qu'il se charge, puis sa hauteur. Un post supprimé ou privé n'annonce jamais sa hauteur.
+addEventListener('message', e => {
+  if (e.origin !== 'https://www.instagram.com' || typeof e.data !== 'string') return;
+  const f = [...app.querySelectorAll('.ig iframe')].find(x => x.contentWindow === e.source);
+  if (!f) return;
+  let m;
+  try { m = JSON.parse(e.data); } catch { return; }
+  const ig = f.parentElement;
+  if (m.type === 'LOADING') ig.lost = setTimeout(() => lost(ig), 2000);
+  if (m.type !== 'MEASURE' || !(m.details?.height > 0)) return;
+  clearTimeout(ig.lost);
+  f.style.height = `${m.details.height}px`;
+  ig.dataset.ok = '';
+  place(ig.closest('.m'));
+  aim();
+});
+
+function lost(ig) {
+  if (!ig.isConnected) return;
+  const code = codeOf(ig);
+  forgetPost(code);
+  if (ig.closest('.feed')) return ig.closest('.post').remove();
+  if (s?.next?.posts.some(p => p.code === code)) net.send('bad', { code }).catch(() => {});
+  else if (s?.phase === 'question') net.send('replace', { code }).catch(() => {});
 }
 
 // Le lecteur d'Instagram fait 326 px de large : un bandeau de 54 px, le média, puis environ 154 px de boutons.
@@ -217,18 +241,19 @@ const zooms = new Map(); // choix du joueur, par post
 let zoomAuto = false; // dernier choix, repris pour les posts dont on ignore le format
 const isZoomed = ig => zooms.get(ig.dataset.src) ?? ('reel' in ig.dataset || zoomAuto);
 function place(m) {
-  const ig = m.querySelector('.ig');
+  const ig = m?.querySelector('.ig');
   if (!ig || !m.clientWidth) return;
+  if (ig.aim) return cover(ig, m);
   const { large, haut, bas, media, reel } = LECTEUR;
   const w = m.clientWidth;
   const h = m.clientHeight;
-  const total = ig.querySelector('iframe')?.offsetHeight || haut + media + bas;
+  const total = ig.firstElementChild.offsetHeight;
   const mh = Math.min(media, Math.max(120, total - haut - bas));
   const big = isZoomed(ig) && mh > 350;
   // En plein écran, un post entier se place entre le haut et les boutons ; un reel passe derrière.
   const solo = m.closest('.play.one');
   const top = solo ? 60 : 0;
-  const low = solo ? app.querySelector('.ask')?.offsetHeight ?? 0 : 0;
+  const low = solo ? app.querySelector('.game .ask')?.offsetHeight ?? 0 : 0;
   const free = big ? h : Math.max(160, h - top - low);
   const k = big ? Math.min(Math.max(w / reel, h / mh), (w / reel) * 1.25) : Math.min(w / large, free / mh);
   // Un écran plus haut que la vidéo : on la cale en haut, les boutons prennent le bas.
@@ -238,13 +263,85 @@ function place(m) {
   ig.style.transform = `translate(${(w - large * k) / 2}px,${mid - (haut + mh / 2) * k}px) scale(${k})`;
   ig.style.clipPath = `inset(${haut + 1}px ${side + 1}px ${Math.max(0, total - haut - mh) + 1}px ${side}px)`;
   const btn = app.querySelector('#zoom');
-  if (btn && solo && !m.closest('[hidden]')) btn.querySelector('span').textContent = isZoomed(ig) ? 'Réduire' : 'Agrandir';
+  if (btn && ig === current()) btn.querySelector('span').textContent = isZoomed(ig) ? 'Réduire' : 'Agrandir';
 }
-const fit = new ResizeObserver(list => new Set(list.map(e => e.target.closest('.m')).filter(Boolean)).forEach(place));
+const fit = new ResizeObserver(list => {
+  if (list.some(e => e.target.matches('.game, .ask'))) {
+    app.querySelector('.game')?.style.setProperty('--ask', `${app.querySelector('.ask').offsetHeight}px`);
+    return aim();
+  }
+  new Set(list.map(e => e.target.closest('.m')).filter(Boolean)).forEach(place);
+});
 const watchSize = m => { fit.observe(m); const ig = m.querySelector('.ig'); if (ig) fit.observe(ig); };
-const current = () => app.querySelector('.play.one .post:not([hidden]) .ig');
+const current = () => app.querySelector('.play.one:not(.next) .post:not(.off) .ig');
 
-const feed = p => `<h2 class="feedtitle">Tes posts, comme dans le jeu</h2><div class="feed">${p.codes.map(c => `<figure class="post embed" data-code="${esc(c)}"><span class="m"></span></figure>`).join('')}</div>`;
+// Lancer la vidéo sans toucher de plus. Le navigateur exige un vrai toucher dans le lecteur : on pose donc le lecteur,
+// invisible, exactement sur le bouton du jeu. L'appui sur « Suivant » est aussi l'appui sur « lecture ».
+function cover(ig, m) {
+  const { large, haut, media } = LECTEUR;
+  const b = ig.aim.getBoundingClientRect();
+  const r = m.getBoundingClientRect();
+  const total = ig.firstElementChild.offsetHeight;
+  const mh = Math.min(media, Math.max(120, total - haut - LECTEUR.bas));
+  const k = Math.max(b.width / (large - 10), b.height / (mh - 20));
+  const x = b.left - r.left + b.width / 2 - (large / 2) * k;
+  const y = b.top - r.top + b.height / 2 - (haut + mh / 2) * k;
+  const top = haut + mh / 2 - b.height / 2 / k;
+  const side = large / 2 - b.width / 2 / k;
+  ig.style.transform = `translate(${x}px,${y}px) scale(${k})`;
+  ig.style.clipPath = `inset(${top}px ${side}px ${total - top - b.height / k}px ${side}px)`;
+}
+function aim() {
+  const targets = new Map();
+  const go = document.getElementById('ready');
+  // Tous les posts de la manche doivent avoir répondu, pour écarter à temps ceux qui n'existent plus.
+  const nexts = [...app.querySelectorAll('.play.next .ig')];
+  const loaded = nexts.every(ig => 'ok' in ig.dataset);
+  if (go && nexts.length && 'ok' in nexts[0].dataset && (loaded || Date.now() > patience)) targets.set(nexts[0], go);
+  if (s?.phase === 'question' && s.q.type === 'mystere') {
+    app.querySelectorAll('.play .post').forEach((p, i) => {
+      const ig = p.querySelector('.ig[data-ok]');
+      if (ig && i !== clue && s.q.posts[i]) targets.set(ig, document.getElementById(`clue${i}`));
+    });
+  }
+  app.querySelectorAll('.play .ig').forEach(ig => {
+    ig.aim = targets.get(ig) ?? null;
+    ig.closest('.post').classList.toggle('armed', !!ig.aim);
+    place(ig.closest('.m'));
+  });
+  if (go) {
+    const wait = !loaded && Date.now() < patience;
+    go.disabled = wait;
+    go.textContent = wait ? 'Chargement…' : go.dataset.label;
+  }
+}
+let patience = 0; // passé ce moment, on peut continuer même si Instagram ne répond pas
+// Le toucher part dans le lecteur ; la page le devine parce que le lecteur prend le focus.
+let caught = null;
+setInterval(() => {
+  const ig = document.activeElement?.tagName === 'IFRAME' && document.activeElement.parentElement;
+  if (!ig || !ig.aim || caught === ig) return;
+  caught = ig;
+  ig.aim.classList.add('pressed');
+  // On laisse l'appui se terminer dans le lecteur avant de le déplacer.
+  setTimeout(() => {
+    caught = null;
+    document.activeElement?.blur();
+    if (!ig.isConnected || !s) return;
+    if (ig.closest('.next')) goNext();
+    else showClue([...app.querySelectorAll('.play .post')].indexOf(ig.closest('.post')));
+  }, PHONE ? 160 : 400);
+}, 60);
+
+function goNext() {
+  if (!s.next) return net.send('ready', {}).catch(err => toast(err.message));
+  const { n } = s.next;
+  s = { ...s, ready: true, late: s.late.filter(id => id !== s.me) };
+  drawGame();
+  net.send('ready', { n }).catch(err => toast(err.message));
+}
+
+const feed = p => `<h2 class="feedtitle">Tes posts, comme dans le jeu</h2><div class="feed">${p.codes.filter(c => !unreadable.has(bare(c))).map(c => `<figure class="post embed" data-code="${esc(c)}"><span class="m"></span></figure>`).join('')}</div>`;
 const watch = () => app.querySelectorAll('.feed .post').forEach(f => near.observe(f));
 // Dans la liste du profil, un post n'est chargé que lorsqu'il approche de l'écran.
 const near = new IntersectionObserver(list => {
@@ -254,54 +351,115 @@ const near = new IntersectionObserver(list => {
     const m = target.firstElementChild;
     m.innerHTML = embed(postOf(target.dataset.code).media);
     watchSize(m);
-    showEmbeds();
   }
 }, { rootMargin: '600px 0px' });
 
-const figure = (p, hidden = false) => {
+const figure = (p, off = false) => {
   const m = p.media;
-  return `<figure class="post ${m.kind}" ${hidden ? 'hidden' : ''}><span class="m">${m.kind === 'embed' ? embed(m) : `<img src="${esc(m.src)}" alt="${esc(p.caption)}">`}</span></figure>`;
+  return `<figure class="post ${m.kind} ${off ? 'off' : ''}"><span class="m">${m.kind === 'embed' ? embed(m) : `<img src="${esc(m.src)}" alt="${esc(p.caption)}">`}</span></figure>`;
 };
 
 const ICON = {
   other: '<path d="M4 9h13l-4-4M20 15H7l4 4"/>',
+  again: '<path d="M5 12a7 7 0 1 0 2-5M4 4v5h5"/>',
   zoom: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
 };
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 let clue = 0; // indice affiché dans « Profil mystère »
 
-function question() {
-  const { q } = s;
-  const shown = s.phase === 'reveal';
-  const lock = shown || q.vote !== null || q.insider;
+// Écrans d'une partie : la publication reste en place d'une étape à l'autre, sinon le lecteur se rechargerait.
+const html = new Map();
+function fill(sel, text) {
+  const el = app.querySelector(sel);
+  if (html.get(sel) === text) return;
+  html.set(sel, text);
+  const focus = el.contains(document.activeElement) && document.activeElement.id;
+  el.innerHTML = text;
+  if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
+}
+
+function drawGame() {
+  if (!app.querySelector('.game')) {
+    html.clear();
+    app.innerHTML = '<div class="game"><div class="plays"></div><div class="hud"></div><div class="rail"></div><div class="ask"></div></div>';
+    fit.disconnect();
+    fit.observe(app.querySelector('.ask'));
+    fit.observe(app.querySelector('.game'));
+  }
+  const { q, next } = s;
+  const live = !!(next && s.ready); // j'ai lancé la vidéo suivante, j'attends les autres
+  const game = app.querySelector('.game');
+  const plays = game.firstElementChild;
+  const want = [];
+  if (q && !live) want.push({ n: q.n, grid: q.type === 'intrus', posts: q.posts });
+  if (next) want.push(next);
+  [...plays.children].forEach(el => { if (!want.some(w => String(w.n) === el.dataset.n)) el.remove(); });
+  for (const w of want) {
+    let el = plays.querySelector(`[data-n="${w.n}"]`);
+    if (!el) {
+      el = document.createElement('div');
+      el.dataset.n = w.n;
+      plays.append(el);
+      if (w === next) { patience = Date.now() + 8000; setTimeout(aim, 8100); }
+    }
+    const waiting = w === next && !live;
+    const was = el.classList.contains('next');
+    el.className = `play ${w.grid ? 'grid' : 'one'} ${waiting ? 'next' : ''}`;
+    if (!waiting && (was || !el.children.length)) clue = 0;
+    w.posts.forEach((p, i) => {
+      if (el.children[i]) return;
+      el.insertAdjacentHTML('beforeend', w.grid ? `<div class="cell">${figure(p)}<button class="pick" id="p${w.n}o${i}" data-vote="${i}" disabled></button></div>` : figure(p, i > 0));
+      const m = el.lastElementChild.querySelector('.embed .m');
+      if (m) watchSize(m);
+    });
+  }
+  const shown = s.phase === 'reveal' && !live;
+  const quiz = q && !live;
+  game.className = `game ${quiz ? q.type : live && next.grid ? 'intrus' : ''} ${shown ? 'shown' : ''}`;
+  if (quiz) question(q, shown); else pause(live);
+  const time = s.phase === 'question' ? q : s.wait;
+  fill('.hud', `${time ? `<div class="time"><i data-t="${s.phase}${q?.n ?? next?.n}" style="transform:scaleX(${(time.left / time.ms).toFixed(1)});animation-duration:${Math.ceil(time.left / 1000)}s"></i></div>` : ''}
+      <div class="top"><b>${Math.min(s.settings.rounds, s.round + (quiz ? 0 : 1))} / ${s.settings.rounds}</b>${shown && q.type !== 'intrus' && q.posts[clue]?.url ? `<a class="src" href="${esc(q.posts[clue].url)}" target="_blank" rel="noopener noreferrer">voir le post d’origine</a>` : ''}<button class="link" id="leave" data-act="leave">Quitter</button></div>`);
+  aim();
+}
+
+// Entre deux manches : la vidéo suivante est déjà chargée, elle démarre avec l'appui sur le bouton.
+const readyBtn = label => `<button class="btn sun" id="ready" data-act="ready" data-label="${label}">${label}</button>`;
+function pause(live) {
+  fill('.rail', '');
+  fill('.ask', live ? `<h2>C’est parti !</h2><p class="status" role="status">On attend ${esc(list(s.late.map(id => pl(id).name)))}</p>`
+    : `<h2>Prêt ?</h2><p class="hello">${s.next?.posts[0].media.kind === 'embed' ? 'La vidéo démarre quand tu appuies.' : 'Le post s’affiche quand tu appuies.'}</p>${readyBtn('Lancer')}`);
+}
+
+function question(q, shown) {
+  const lock = shown || q.vote !== null;
+  const who = pl(q.subject)?.name;
   const title = {
     who: () => shown ? `C'était ${list(q.answers.map(nm))} !` : 'Qui a liké ça ?',
-    vf: () => shown ? `${q.answers[0] === 'vrai' ? 'Vrai' : 'Faux'} !` : `${q.subject === s.me ? 'Tu as' : `${pl(q.subject).name} a`} liké ça ?`,
-    intrus: () => shown ? "Voilà l'intrus !" : `Quel post ne vient pas ${q.subject === s.me ? 'de toi' : `de ${pl(q.subject).name}`} ?`,
+    vf: () => shown ? `${q.answers[0] === 'vrai' ? 'Vrai' : 'Faux'} !` : `${who} a liké ça ?`,
+    intrus: () => shown ? "Voilà l'intrus !" : `Quel post ne vient pas ${/^[aeiouyâàéèêëîïôöûü]/i.test(who) ? `d’${who}` : `de ${who}`} ?`,
     mystere: () => shown ? `C'était ${nm(q.subject)} !` : 'Qui a liké tout ça ?',
   }[q.type]();
   const cls = c => (shown ? (q.answers.includes(c) ? 'right' : 'dim') : q.vote === c ? 'mine' : '');
   const by = c => (shown ? Object.entries(q.votes).filter(([, v]) => v === c).map(([id]) => id) : []);
   const voters = c => (by(c).length ? `<span class="by" title="Choisi par ${esc(list(by(c).map(nm)))}">${by(c).map(id => heart(pl(id).look)).join('')}</span>` : '');
-  const one = q.type !== 'intrus';
   let opts = '';
   if (q.type === 'vf') opts = `<div class="opts two">${q.choices.map(c => `<button class="opt vf ${cls(c)}" id="o${c}" data-vote="${c}" ${lock ? 'disabled' : ''}>${c === 'vrai' ? 'Vrai' : 'Faux'}${voters(c)}</button>`).join('')}</div>`;
-  else if (one) opts = `<div class="opts">${q.choices.map((c, i) => `<button class="opt ${cls(c)}" id="o${i}" data-vote="${esc(c)}" ${lock || c === s.me ? 'disabled' : ''}>${heart(pl(c).look)}<span class="name">${esc(pl(c).name)}</span>${voters(c)}</button>`).join('')}</div>`;
-  const hint = q.insider && !shown ? `<div class="bluff">${heart(pl(s.me).look, 'sly')}<p><b>C'est toi ! Garde ton sérieux.</b><br>+50 points par joueur qui se trompe.</p></div>` : '';
-  if (hint && one) opts = '';
-  const posts = one ? q.posts.map((p, i) => figure(p, i !== clue)).join('')
-    : q.posts.map((p, i) => `<div class="cell ${cls(String(i))}">${figure(p)}<button class="pick" id="o${i}" data-vote="${i}" ${lock ? 'disabled' : ''}>${shown ? voters(String(i)) || (q.answers.includes(String(i)) ? 'L’intrus' : '&nbsp;') : 'C’est lui'}</button></div>`).join('');
-  const tabs = q.type === 'mystere' ? `<div class="tabs">${Array.from({ length: q.total }, (_, i) => `<button id="clue${i}" data-clue="${i}" ${q.posts[i] ? '' : 'disabled'} aria-pressed="${i === clue}">Indice ${i + 1}</button>`).join('')}</div>` : '';
+  else if (q.type !== 'intrus') opts = `<div class="opts">${q.choices.map((c, i) => `<button class="opt ${cls(c)}" id="o${i}" data-vote="${esc(c)}" ${lock ? 'disabled' : ''}>${heart(pl(c).look)}<span class="name">${esc(pl(c).name)}</span>${voters(c)}</button>`).join('')}</div>`;
+  else app.querySelectorAll('.play.grid:not(.next) .cell').forEach((el, i) => {
+    const c = String(i);
+    el.className = `cell ${cls(c)}`;
+    el.lastElementChild.disabled = lock;
+    el.lastElementChild.innerHTML = shown ? voters(c) || (q.answers.includes(c) ? 'L’intrus' : '&nbsp;') : 'C’est lui';
+  });
+  const tabs = q.type === 'mystere' ? `<div class="tabs">${Array.from({ length: q.total }, (_, i) => `<button id="clue${i}" data-clue="${i}" class="${!shown && i && i === q.posts.length - 1 && i !== clue ? 'new' : ''}" ${q.posts[i] ? '' : 'disabled'} aria-pressed="${i === clue}">Indice ${i + 1}</button>`).join('')}</div>` : '';
   const gains = shown ? s.players.filter(p => q.gains[p.id]).map(p => `<span>${esc(p.name)} +${q.gains[p.id]}</span>`).join('') || '<span>Personne ne marque</span>' : '';
-  const src = shown && q.type !== 'mystere' && one && q.posts[0].url ? `<a href="${esc(q.posts[0].url)}" target="_blank" rel="noopener noreferrer">Voir sur Instagram</a>` : '';
-  const by1 = one && q.posts[clue]?.creator ? `<p class="credit"><b>@${esc(q.posts[clue].creator)}</b> ${esc(q.posts[clue].caption)}</p>` : '';
-  return `<div class="game ${q.type} ${shown ? 'shown' : ''}">
-    <div class="play ${one ? 'one' : 'grid'}" data-post="${esc(q.posts[0].media.src)}">${posts}</div>
-    <div class="hud"><div class="time"><i style="transform:scaleX(${q.left / q.ms});animation-duration:${q.left}ms"></i></div>
-      <div class="top"><b>${s.round} / ${s.settings.rounds}</b><button class="link" id="leave" data-act="leave">Quitter</button></div></div>
-    <div class="rail">${DEMO || shown ? '' : `<button id="replace" data-act="replace">${icon('other')}<span>Changer</span></button>${one ? `<button id="zoom" data-act="zoom">${icon('zoom')}<span>Agrandir</span></button>` : ''}`}</div>
-    <div class="ask">${tabs}${by1}<h2>${esc(title)}</h2>${hint}${opts}
-      ${shown ? `<div class="gains">${gains}</div><div class="score">${ranked().map(p => `<span class="${p.online ? '' : 'off'}">${heart(p.look)}${p.score}</span>`).join('')}</div><div class="after">${s.host === s.me ? '<button class="btn sun" id="next" data-act="next">Suivant</button>' : ''}${src}</div>` : '<p class="status" id="status" role="status"></p>'}</div></div>`;
+  const credit = q.type !== 'intrus' && q.posts[clue]?.creator ? `<p class="credit"><b>@${esc(q.posts[clue].creator)}</b> ${esc(q.posts[clue].caption)}</p>` : '';
+  const last = !s.next;
+  fill('.rail', DEMO || shown ? '' : `<button id="replace" data-act="replace">${icon('other')}<span>Changer</span></button>${q.type === 'intrus' ? '' : `<button id="again" data-act="again">${icon('again')}<span>Revoir</span></button><button id="zoom" data-act="zoom">${icon('zoom')}<span>Agrandir</span></button>`}`);
+  fill('.ask', `${tabs}${credit}<h2>${esc(title)}</h2>${opts}
+      ${shown ? `<div class="gains">${gains}</div><div class="score">${ranked().map(p => `<span class="${p.online ? '' : 'off'}">${heart(p.look)}${p.score}</span>`).join('')}</div><div class="after">${last ? (s.host === s.me ? readyBtn('Voir le podium') : '') : readyBtn('Suivant')}</div>` : '<p class="status" id="status" role="status"></p>'}`);
+  patch();
 }
 
 const ranked = () => [...s.players].sort((a, b) => b.score - a.score);
@@ -320,7 +478,7 @@ function end() {
 function patch() {
   const { q } = s;
   const st = document.getElementById('status');
-  if (!st) return;
+  if (!st || !q) return;
   st.textContent = `${q.vote !== null ? 'Réponse envoyée. ' : ''}${q.voted} réponse${q.voted > 1 ? 's' : ''} sur ${q.voters}`;
   app.querySelectorAll('[data-vote]').forEach(b => {
     if (q.vote === null) return;
@@ -329,34 +487,20 @@ function patch() {
   });
 }
 
-// Même manche : on garde les publications déjà chargées et on ne change que le reste.
-function update(html) {
-  const old = app.querySelector('.play');
-  const box = document.createElement('div');
-  box.innerHTML = html;
-  const fresh = box.querySelector('.play');
-  if (!old || old.dataset.post !== fresh.dataset.post) return false;
-  app.querySelector('.game').className = box.querySelector('.game').className;
-  for (const c of ['.hud', '.rail', '.ask']) app.querySelector(c).replaceWith(box.querySelector(c));
-  [...fresh.children].forEach((el, i) => {
-    if (!old.children[i]) return old.append(el.cloneNode(true));
-    if (!el.matches('.cell')) return;
-    old.children[i].className = el.className;
-    old.children[i].lastElementChild.replaceWith(el.lastElementChild);
-  });
-  return true;
-}
-
 // Changer d'indice : l'ancien est rechargé, sinon son son continuerait.
 function showClue(i) {
-  const posts = [...app.querySelectorAll('.play > .post')];
-  const left = posts[clue]?.querySelector('iframe');
-  if (i === clue || !posts[i]) return;
-  if (left) left.src = left.src;
+  const posts = [...app.querySelectorAll('.play:not(.next) > .post')];
+  if (i === clue || !posts[i] || !s.q?.posts[i]) return;
+  reload(posts[clue].querySelector('.ig'));
   clue = i;
-  posts.forEach((p, n) => { p.hidden = n !== i; });
-  app.querySelectorAll('[data-clue]').forEach((b, n) => { b.classList.remove('new'); b.setAttribute('aria-pressed', n === i); });
-  place(posts[i].firstElementChild);
+  posts.forEach((p, n) => p.classList.toggle('off', n !== i));
+  drawGame();
+}
+
+function reload(ig) {
+  if (!ig) return;
+  delete ig.dataset.ok;
+  ig.firstElementChild.src = ig.firstElementChild.src;
 }
 
 function zoom() {
@@ -372,28 +516,18 @@ function onState(next) {
   const first = !s;
   const arrived = next.phase === 'lobby' && s?.phase !== 'lobby';
   s = next;
-  const inGame = s.phase === 'question' || s.phase === 'reveal';
+  const inGame = ['ready', 'question', 'reveal'].includes(s.phase);
   document.body.classList.toggle('playing', inGame);
-  if (inGame && app.querySelector('.play')?.dataset.post !== s.q.posts[0].media.src) clue = 0;
-  // En pleine manche on ne redessine pas tout, sinon le reel repartirait de zéro.
-  const k = inGame ? `${s.phase}${s.round}:${s.q.posts.length}:${s.q.posts[0].media.src}` : JSON.stringify(s);
-  if (k !== key) {
+  if (inGame) {
+    key = 'game';
+    drawGame();
+  } else if (JSON.stringify(s) !== key) {
     const focus = document.activeElement?.id;
-    const how = document.getElementById('how')?.open;
-    const phase = key.replace(/\d.*/, '');
-    key = k;
-    if (!inGame || !update(question())) app.innerHTML = s.phase === 'lobby' ? lobby() : s.phase === 'end' ? end() : question();
-    if (how) document.getElementById('how')?.setAttribute('open', '');
-    showEmbeds();
-    fit.disconnect();
-    app.querySelectorAll('.embed .m').forEach(watchSize);
-    const ask = app.querySelector('.game .ask');
-    if (ask) app.querySelectorAll('.play .m').forEach(place);
-    if (inGame && s.q.type === 'mystere' && s.phase === 'question' && s.q.posts.length > 1) document.getElementById(`clue${s.q.posts.length - 1}`)?.classList.toggle('new', clue !== s.q.posts.length - 1);
+    key = JSON.stringify(s);
+    app.innerHTML = s.phase === 'lobby' ? lobby() : end();
     if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
-    if (first || (inGame && phase !== s.phase)) scrollTo(0, 0);
+    if (first) scrollTo(0, 0);
   }
-  if (inGame) patch();
   // Nouveau tirage à chaque arrivée dans le salon.
   const codes = arrived && !DEMO ? me.codes() : [];
   if (codes.length) net.send('likes', { codes: sample(codes) }).catch(() => {});
@@ -407,8 +541,14 @@ app.addEventListener('click', async e => {
   const { act, set, v, vote } = b.dataset;
   if (b.dataset.clue) return showClue(Number(b.dataset.clue));
   if (act === 'zoom') return zoom();
+  if (act === 'again') return reload(current());
+  if (act === 'ready') return goNext();
   try {
-    if (vote !== undefined) await net.send('vote', { choice: vote });
+    if (act === 'replace') {
+      const ig = current();
+      if (ig) forgetPost(codeOf(ig));
+      await net.send('replace', { code: ig && codeOf(ig) });
+    } else if (vote !== undefined) await net.send('vote', { choice: vote });
     else if (set) await net.send('configure', { settings: { [set]: set === 'mode' ? v : Number(v) } });
     else if (act === 'leave') { await net.leave(); invited = ''; home(); }
     else if (act === 'home') home();

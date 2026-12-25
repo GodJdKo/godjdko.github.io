@@ -99,9 +99,11 @@ summary{cursor:pointer;font-weight:700;padding:14px 0 4px}details ol{padding-lef
 .embed .m::before{content:"";position:absolute;left:50%;top:40%;width:44px;height:44px;margin:-22px;border-radius:50%;border:5px solid #ffffff40;border-top-color:var(--sun);animation:spin 1s linear infinite}
 @keyframes spin{to{rotate:1turn}}
 .ig{position:absolute;left:0;top:0;width:326px;transform-origin:0 0}
-.ig blockquote{margin:0;height:616px;opacity:0;pointer-events:none}
-.ig iframe{display:block;width:326px!important;min-width:0!important;max-width:none!important;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important}
-.play.one{position:absolute;inset:0}.play.one .post{position:absolute;inset:0}.play .post[hidden]{display:none}
+.ig iframe{display:block;width:326px;height:616px;border:0;background:#fff;opacity:0}.ig[data-ok] iframe{opacity:1}
+.play.one{position:absolute;inset:0}.play.one .post{position:absolute;inset:0}.play .off{opacity:0;pointer-events:none}
+/* Manche suivante, chargée d'avance et invisible ; « armed » : son lecteur est posé sur un bouton */
+.game .play.next{position:absolute;inset:0;padding:0;opacity:0;pointer-events:none;z-index:2}.play.next .cell{position:absolute;inset:0;border-radius:0}.play.next .pick{display:none}
+.play .armed{opacity:0;z-index:3;pointer-events:none}.armed .ig iframe{pointer-events:auto;cursor:pointer}.pressed{transform:scale(.96);filter:brightness(.85)}
 .play.one img{height:62%;top:56px}
 .hud{position:absolute;inset:0 0 auto;padding:10px 14px 26px;background:linear-gradient(#12040acc,#12040a00);pointer-events:none}
 .hud .link{pointer-events:auto;text-shadow:0 1px 4px #000}
@@ -115,6 +117,7 @@ summary{cursor:pointer;font-weight:700;padding:14px 0 4px}details ol{padding-lef
 .ask{position:absolute;inset:auto 0 0;padding:56px 14px max(14px,env(safe-area-inset-bottom));background:linear-gradient(#12040a00,#12040acc 56px,#12040af2);pointer-events:none}
 .ask button,.ask a{pointer-events:auto}
 .ask h2{font-size:clamp(24px,7vw,32px);margin-bottom:10px}
+.hello{margin-bottom:14px}.ask .btn{width:100%}.src{font-size:11px;color:#ffffff80;margin-right:auto;margin-left:4px;pointer-events:auto}
 .credit{font-size:14px;margin-bottom:6px}
 .status{font-weight:700;font-size:14px;margin-top:8px;min-height:1.45em}
 .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(56px,1fr));gap:6px}
@@ -122,23 +125,19 @@ summary{cursor:pointer;font-weight:700;padding:14px 0 4px}details ol{padding-lef
 .opt{position:relative;display:grid;justify-items:center;align-content:start;gap:3px;padding:6px 2px;border-radius:14px;min-height:76px}
 .opt .heart{width:46px}
 .opt .name{font-size:13px;width:100%;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.opt:hover:not(:disabled){background:#ffffff26}
+@media(hover:hover){.opt:hover:not(:disabled){background:#ffffff26}}
 .opt.mine{background:#fff;color:var(--ink)}
 .opt.right{background:var(--sun);color:var(--ink)}
 .opt.dim{opacity:.6}
 .by{display:flex;justify-content:center;flex-wrap:wrap}.by .heart{width:18px;margin:0 -2px}
 .opt.vf{font:400 26px "Bagel Fat One",sans-serif;background:#fff;color:var(--ink);min-height:62px;align-content:center}
 .opt.vf.mine{background:var(--red);color:#fff}.opt.vf.right{background:var(--sun);color:var(--ink)}
-.bluff{background:var(--sun);color:var(--ink);border-radius:16px;padding:10px 14px;display:flex;gap:12px;align-items:center;font-size:15px}
-.bluff .heart{width:48px;flex:none}
 .tabs{display:flex;gap:6px;margin-bottom:12px}
 .tabs button{flex:1;min-height:44px;border-radius:12px;background:#ffffff33;font-weight:800;font-size:14px}
 .tabs button[aria-pressed=true]{background:#fff;color:var(--ink)}.tabs button:disabled{opacity:.45}.tabs .new{background:var(--sun);color:var(--ink)}
-.game.intrus{display:flex;flex-direction:column}
-.game.intrus>*{position:static}.game.intrus .hud{order:-2;background:none;padding-bottom:6px}
-.game.intrus .ask{background:none;padding-top:8px}.game.intrus .play{order:-1}
+.game.intrus .hud{background:none}.game.intrus .ask{background:none;padding-top:8px}
 .game.intrus .rail{position:absolute;top:18px;right:88px}.game.intrus .rail button{min-height:44px;width:auto}.game.intrus .rail svg{display:none}.game.intrus .rail span{display:grid;align-items:center;min-height:44px;font-size:16px;text-decoration:underline;text-underline-offset:3px}
-.play.grid{flex:1;min-height:0;display:grid;grid-template:1fr 1fr/1fr 1fr;gap:6px;padding:0 6px}
+.play.grid{position:absolute;inset:64px 0 var(--ask,120px);display:grid;grid-template:1fr 1fr/1fr 1fr;gap:6px;padding:0 6px}
 .cell{position:relative;min-height:0;border-radius:16px;overflow:hidden}
 .cell .post{height:100%}
 .cell.right,.cell.mine{outline:4px solid var(--sun);outline-offset:-4px;z-index:1}.cell.dim{opacity:.6}

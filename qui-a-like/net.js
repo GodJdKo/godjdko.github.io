@@ -1,7 +1,7 @@
 // Deux façons de jouer avec la même interface : en ligne (serveur) ou en démo (tout dans la page).
-import { Room } from './engine.js?v=2035089752';
-import { samplePosts, samplesFor } from './samples.js?v=2035089752';
-import { MAX_CODES, postOf, shuffle } from './likes.js?v=2035089752';
+import { Room } from './engine.js?v=623862806';
+import { samplePosts, samplesFor } from './samples.js?v=623862806';
+import { MAX_CODES, postOf, shuffle } from './likes.js?v=623862806';
 
 const KEY = 'qui-a-like';
 const store = {
@@ -53,13 +53,17 @@ export function demo({ onState, codes = () => [] }) {
   let asked = null;
   // Les joueurs fictifs répondent après un délai, justes un peu plus d'une fois sur deux.
   const botsPlay = () => {
+    if (room.next && (room.phase === 'ready' || room.phase === 'reveal')) {
+      const { n } = room.next;
+      setTimeout(() => BOTS.forEach(([id]) => room.setReady(id, n)));
+    }
     if (room.phase !== 'question' || asked === room.q) return;
     const { q } = room;
     asked = q;
     for (const [id] of BOTS) {
       setTimeout(() => {
         if (room.q !== q) return;
-        const wrong = room.choices().filter(c => c !== id && !q.answers.includes(c));
+        const wrong = room.choices().filter(c => !q.answers.includes(c));
         const from = Math.random() < 0.55 || !wrong.length ? q.answers : wrong;
         room.vote(id, from[Math.floor(Math.random() * from.length)]);
       }, q.ms * (0.15 + Math.random() * 0.6));
@@ -81,6 +85,7 @@ export function demo({ onState, codes = () => [] }) {
       if (BOTS.some(b => b[0].toLowerCase() === name.toLowerCase())) throw new Error('Ce nom est pris par un joueur de la démo.');
       asked = null;
       room = new Room('DEMO', () => { onState(room.view('moi')); botsPlay(); });
+      room.patient = true;
       room.addPlayer('moi', name);
       BOTS.forEach(([id]) => room.addPlayer(id, id));
       room.configure('moi', { rounds: 5 });
@@ -89,7 +94,8 @@ export function demo({ onState, codes = () => [] }) {
     async send(type, x = {}) {
       ({
         vote: () => room.vote('moi', x.choice), configure: () => room.configure('moi', x.settings),
-        likes: deal, start: () => room.start('moi'), next: () => room.skip('moi'), lobby: () => room.backToLobby('moi'), replace: () => room.replace('moi'),
+        likes: deal, start: () => room.start('moi'), ready: () => room.setReady('moi', x.n), bad: () => room.setBad('moi', x.code),
+        lobby: () => room.backToLobby('moi'), replace: () => room.replace('moi', x.code),
       })[type]();
     },
     async leave() { room.onChange = () => {}; room.close(); },

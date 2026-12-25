@@ -2,8 +2,7 @@
 export const MODES = ['who', 'vf', 'intrus', 'mystere', 'mix'];
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 12;
-const REVEAL_MS = 9000;
-const BLUFF = 50;
+const WAIT_MS = 20000; // au-delà, la manche suivante part sans les retardataires
 
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => {
@@ -26,6 +25,11 @@ export class Room {
     this.phase = 'lobby';
     this.round = 0;
     this.used = new Set();
+    this.bad = new Set(); // posts illisibles, jamais retirés au sort
+    this.next = null; // manche suivante, déjà tirée pour que les téléphones la chargent d'avance
+    this.ready = new Set();
+    this.count = 0;
+    this.patient = false; // sans limite d'attente entre deux manches (essai seul)
     this.subjects = [];
     this.q = null;
     this.timer = null;
@@ -59,8 +63,7 @@ export class Room {
     if (!p || p.online === online) return;
     p.online = online;
     this.fixHost();
-    this.checkAllVoted();
-    this.onChange();
+    if (!this.checkAllVoted() && !this.checkReady()) this.onChange();
   }
 
   removePlayer(id) {
@@ -69,8 +72,7 @@ export class Room {
     if (this.phase === 'lobby') this.players = this.players.filter(x => x !== p);
     else { p.online = false; p.left = true; }
     this.fixHost();
-    this.checkAllVoted();
-    this.onChange();
+    if (!this.checkAllVoted() && !this.checkReady()) this.onChange();
   }
 
   fixHost() {
@@ -103,16 +105,43 @@ export class Room {
     this.round = 0;
     this.used.clear();
     this.subjects = [];
-    this.next();
+    this.prepare();
+    this.wait('ready');
   }
 
-  skip(id) { if (id === this.host && this.phase === 'reveal') this.next(); }
+  // Chaque joueur lance la manche suivante quand il veut ; elle démarre quand tout le monde y est.
+  setReady(id, n) {
+    if (!this.player(id) || !['ready', 'reveal'].includes(this.phase)) return;
+    if (!this.next) { if (id === this.host) this.go(); return; }
+    if (n !== this.next.n || this.ready.has(id)) return;
+    this.ready.add(id);
+    if (!this.checkReady()) this.onChange();
+  }
 
-  // Un post supprimé, privé ou bloqué ne se lit pas : n'importe quel joueur peut en tirer un autre.
-  replace(id) {
+  late() { return this.players.filter(p => p.online && !this.ready.has(p.id)); }
+
+  checkReady() {
+    if (!['ready', 'reveal'].includes(this.phase) || !this.next || !this.ready.size || this.late().length) return false;
+    this.go();
+    return true;
+  }
+
+  // Un téléphone n'arrive pas à charger un post de la manche suivante : on en tire une autre avant de la montrer.
+  setBad(id, code) {
+    if (!this.player(id) || !this.next?.posts.some(p => p.code === code)) return;
+    this.bad.add(code);
+    this.prepare();
+    this.onChange();
+  }
+
+  // Post illisible en pleine manche : n'importe quel joueur peut en tirer un autre.
+  replace(id, code) {
     if (!this.player(id) || this.phase !== 'question') return;
+    if (this.q.posts.some(p => p.code === code)) this.bad.add(code);
     this.round--;
-    this.next();
+    this.q = null;
+    this.prepare();
+    this.wait('ready');
   }
 
   backToLobby(id) {
@@ -123,13 +152,27 @@ export class Room {
     this.onChange();
   }
 
-  next() {
+  prepare() {
+    this.ready.clear();
+    this.next = null;
+    if (this.round >= this.settings.rounds) return;
+    this.next = this.build();
+    if (!this.next) { this.used.clear(); this.next = this.build(); }
+    if (this.next) this.next.n = ++this.count;
+  }
+
+  wait(phase) {
     clearTimeout(this.timer);
-    let q = null;
-    if (this.round < this.settings.rounds) {
-      q = this.build();
-      if (!q) { this.used.clear(); q = this.build(); }
-    }
+    this.phase = phase;
+    this.setDeadline(WAIT_MS);
+    if (!this.patient) this.timer = setTimeout(() => this.go(), WAIT_MS);
+    this.onChange();
+  }
+
+  go() {
+    clearTimeout(this.timer);
+    const q = this.next;
+    this.next = null;
     if (!q) {
       this.phase = 'end';
       this.q = null;
@@ -168,21 +211,18 @@ export class Room {
     return pick(ok.filter(p => this.subjects.filter(i => i === p.id).length === least));
   }
 
-  fresh(p) { return p.posts.filter(x => !this.used.has(x.code)); }
+  fresh(p) { return p.posts.filter(x => !this.used.has(x.code) && !this.bad.has(x.code)); }
   owners(post) { return this.players.filter(p => p.posts.some(x => x.code === post.code)).map(p => p.id); }
 
   build() {
     const { mode } = this.settings;
     const types = mode === 'mix' ? shuffle(MODES.slice(0, 4)) : [mode];
     for (const type of types) {
-      for (let tries = 0; tries < 20; tries++) {
-        const q = this.buildOne(type);
-        if (!q) break;
-        if (!this.players.some(p => p.online && !q.insiders.includes(p.id))) continue;
-        q.posts.forEach(x => this.used.add(x.code));
-        this.subjects.push(q.subject);
-        return q;
-      }
+      const q = this.buildOne(type);
+      if (!q) continue;
+      q.posts.forEach(x => this.used.add(x.code));
+      this.subjects.push(q.subject);
+      return q;
     }
     return null;
   }
@@ -195,18 +235,18 @@ export class Room {
       .find(x => !this.owners(x).includes(s.id));
     if (type === 'who') {
       const owners = this.owners(mine[0]);
-      return { type, subject: s.id, posts: [mine[0]], answers: owners, insiders: owners };
+      return { type, subject: s.id, posts: [mine[0]], answers: owners };
     }
     if (type === 'mystere')
-      return { type, subject: s.id, posts: mine.slice(0, 3), answers: [s.id], insiders: [s.id] };
+      return { type, subject: s.id, posts: mine.slice(0, 3), answers: [s.id] };
     if (type === 'vf') {
       const other = Math.random() < 0.5 ? foreign() : null;
-      return { type, subject: s.id, posts: [other ?? mine[0]], answers: [other ? 'faux' : 'vrai'], insiders: [s.id] };
+      return { type, subject: s.id, posts: [other ?? mine[0]], answers: [other ? 'faux' : 'vrai'] };
     }
     const odd = foreign();
     if (!odd) return null;
     const posts = shuffle([...mine.slice(0, 3), odd]);
-    return { type, subject: s.id, posts, answers: [String(posts.indexOf(odd))], insiders: [s.id] };
+    return { type, subject: s.id, posts, answers: [String(posts.indexOf(odd))] };
   }
 
   choices() {
@@ -218,13 +258,14 @@ export class Room {
 
   vote(id, choice) {
     const { q } = this;
-    if (this.phase !== 'question' || !this.player(id) || q.insiders.includes(id) || q.votes[id]) return;
-    if (!this.choices().includes(choice) || choice === id) return;
+    if (this.phase !== 'question' || !this.player(id) || q.votes[id]) return;
+    if (!this.choices().includes(choice)) return;
     q.votes[id] = { choice, at: Date.now() - q.startedAt, clue: q.clue };
     if (!this.checkAllVoted()) this.onChange();
   }
 
-  voters() { return this.players.filter(p => p.online && !this.q.insiders.includes(p.id)); }
+  // Celui à qui est le post devine comme les autres, sans être prévenu.
+  voters() { return this.players.filter(p => p.online); }
 
   checkAllVoted() {
     if (this.phase !== 'question') return false;
@@ -238,19 +279,15 @@ export class Room {
     clearTimeout(this.timer);
     const { q } = this;
     q.gains = {};
-    let fooled = 0;
     for (const [id, v] of Object.entries(q.votes)) {
-      if (!q.answers.includes(v.choice)) { fooled++; continue; }
+      if (!q.answers.includes(v.choice)) continue;
       q.gains[id] = q.type === 'mystere'
         ? [150, 100, 50][v.clue - 1]
         : 100 + Math.round(50 * Math.max(0, 1 - v.at / q.ms));
     }
-    if (fooled) q.insiders.forEach(id => { q.gains[id] = fooled * BLUFF; });
     for (const p of this.players) p.score += q.gains[p.id] ?? 0;
-    this.phase = 'reveal';
-    this.setDeadline(REVEAL_MS);
-    this.timer = setTimeout(() => this.next(), REVEAL_MS);
-    this.onChange();
+    this.prepare();
+    this.wait('reveal');
   }
 
   // Ce qu'un joueur a le droit de voir. La réponse n'y figure qu'à la révélation.
@@ -263,21 +300,28 @@ export class Room {
         id: p.id, name: p.name, look: p.look, score: p.score, status: p.status, count: p.posts.length, online: p.online,
       })),
     };
+    const show = ({ code, media, caption, creator, url }) => ({ code, media, caption, creator, url });
+    if (this.phase === 'ready' || this.phase === 'reveal') {
+      // Tous les posts partent d'avance pour se charger ; ni le mode ni la réponse ne partent avec.
+      v.next = this.next && { n: this.next.n, grid: this.next.type === 'intrus', posts: this.next.posts.map(show) };
+      v.ready = this.ready.has(id);
+      v.late = this.late().map(p => p.id);
+      v.wait = this.patient ? null : { left: Math.max(0, this.deadline - Date.now()), ms: WAIT_MS };
+    }
     if (!q) return v;
     const shown = this.phase === 'reveal';
     v.q = {
+      n: q.n,
       type: q.type,
       subject: q.type === 'vf' || q.type === 'intrus' || shown ? q.subject : null,
-      posts: q.posts.slice(0, shown ? undefined : q.clue)
-        .map(({ media, caption, creator, url }) => ({ media, caption, creator, url })),
+      posts: q.posts.slice(0, shown ? undefined : q.clue).map(show),
       total: q.posts.length,
       choices: this.choices(),
-      insider: q.insiders.includes(id),
       vote: q.votes[id]?.choice ?? null,
       voted: Object.keys(q.votes).length,
       voters: this.voters().length,
       left: Math.max(0, this.deadline - Date.now()),
-      ms: shown ? REVEAL_MS : q.ms,
+      ms: q.ms,
     };
     if (shown) Object.assign(v.q, {
       answers: q.answers, gains: q.gains,
